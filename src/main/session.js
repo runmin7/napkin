@@ -41,14 +41,14 @@ let navOrder = null;
 // 그 순서가 검색으로 걸러진 것이었는지. 걸러진 범위는 훑는 내내 지켜야 한다.
 let navFiltered = false;
 
-// 아직 파일 id가 없는 새 메모에서 미리 정해 둔 '대화 유지' 여부.
-let pendingNewNoteKeepContext = true;
+// 아직 파일 id가 없는 새 메모에서 미리 정해 둔 '대화 유지' 여부(기본값은 '대화 유지 안 함').
+let pendingNewNoteKeepContext = false;
 
 /* ---------------------------------------------------------------- 자동 저장 */
 
 function replaceDraft(id, content, savedContent) {
   Object.assign(draft, { id, content, savedContent });
-  pendingNewNoteKeepContext = true;
+  pendingNewNoteKeepContext = false;
 }
 
 // 아직 디스크에 닿지 않은 편집 내용. 목록과 검색이 방금 친 글자까지 보게 한다.
@@ -83,11 +83,11 @@ function flushDraft() {
     if (draft.content.trim() === '') return null;
     draft.id = createNoteId();
     draft.savedContent = null;
-    if (!pendingNewNoteKeepContext && !settings.statelessAiNotes.includes(draft.id)) {
-      settings.statelessAiNotes.push(draft.id);
+    if (pendingNewNoteKeepContext && !settings.keepContextAiNotes.includes(draft.id)) {
+      settings.keepContextAiNotes.push(draft.id);
       saveSettings();
     }
-    pendingNewNoteKeepContext = true;
+    pendingNewNoteKeepContext = false;
   }
   // 내용이 그대로면 쓰지 않는다. 열어보기만 했을 때 수정시각이 밀려 목록 순서가 뒤바뀌는 것을 막는다.
   if (!isDirty()) return draft.id;
@@ -432,7 +432,7 @@ async function deleteNote(id) {
 
   settings.favorites = settings.favorites.filter((f) => f !== id);
   settings.viewOnlyNotes = settings.viewOnlyNotes.filter((v) => v !== id);
-  settings.statelessAiNotes = settings.statelessAiNotes.filter((s) => s !== id);
+  settings.keepContextAiNotes = settings.keepContextAiNotes.filter((k) => k !== id);
   delete settings.noteShortcuts[id];
   if (settings.lastNote === id) settings.lastNote = null;
   aiStore.removeChatFile(id);
@@ -552,7 +552,7 @@ function aiConfigSummary() {
 
 function isNoteKeepContext(noteId) {
   if (!noteId) return pendingNewNoteKeepContext;
-  return !settings.statelessAiNotes.includes(noteId);
+  return settings.keepContextAiNotes.includes(noteId);
 }
 
 function setNoteKeepContext({ noteId, keepContext } = {}) {
@@ -562,14 +562,14 @@ function setNoteKeepContext({ noteId, keepContext } = {}) {
     return { ok: true, noteId: null, keepContext: keep };
   }
   if (!isNoteId(noteId)) {
-    return { ok: false, keepContext: true };
+    return { ok: false, keepContext: false };
   }
-  const idx = settings.statelessAiNotes.indexOf(noteId);
-  if (keep && idx !== -1) {
-    settings.statelessAiNotes.splice(idx, 1);
+  const idx = settings.keepContextAiNotes.indexOf(noteId);
+  if (keep && idx === -1) {
+    settings.keepContextAiNotes.push(noteId);
     saveSettings();
-  } else if (!keep && idx === -1) {
-    settings.statelessAiNotes.push(noteId);
+  } else if (!keep && idx !== -1) {
+    settings.keepContextAiNotes.splice(idx, 1);
     saveSettings();
   }
   return { ok: true, noteId, keepContext: keep };
@@ -605,11 +605,11 @@ function ensureNoteForAi() {
   saveFailure.clear();
   draft.id = id;
   draft.savedContent = draft.content;
-  if (!pendingNewNoteKeepContext && !settings.statelessAiNotes.includes(id)) {
-    settings.statelessAiNotes.push(id);
+  if (pendingNewNoteKeepContext && !settings.keepContextAiNotes.includes(id)) {
+    settings.keepContextAiNotes.push(id);
     saveSettings();
   }
-  pendingNewNoteKeepContext = true;
+  pendingNewNoteKeepContext = false;
   rememberLastNote(id);
   windows.sendToEditor(NOTE.SAVED, { id, at: Date.now() });
   refreshList();

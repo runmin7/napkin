@@ -34,7 +34,7 @@ export function createAiPanel({ getEditorText, onReplaceNote, onAppendNote, onRe
 
   let currentNoteId = null;
   let noteSnapshot = '';
-  let keepContext = true;
+  let keepContext = false;
   let messages = [];
   let config = {
     provider: null,
@@ -459,7 +459,7 @@ export function createAiPanel({ getEditorText, onReplaceNote, onAppendNote, onRe
   async function syncSession({ resetSnapshot = true } = {}) {
     const session = await api.ai.getSession();
     currentNoteId = session.noteId;
-    keepContext = session.keepContext !== false;
+    keepContext = Boolean(session.keepContext);
     messages = session.messages || [];
     if (session.config) {
       config = { ...config, ...session.config };

@@ -35,8 +35,8 @@ const DEFAULT_SETTINGS = {
   // 조회 전용으로 표시한 메모. 열면 편집기 대신 렌더링된 모습이 먼저 나온다.
   // 잠그는 것이 아니라 여는 순간의 기본값일 뿐이라, 미리보기 버튼을 누르면 그 자리에서 편집으로 돌아간다.
   viewOnlyNotes: [],
-  // AI 대화 시 이전 질문·답변을 보내지 않고 매번 메모 본문과 단건 질문만 보내도록 지정한 메모 목록.
-  statelessAiNotes: [],
+  // AI 대화 시 이전 질문·답변 맥락을 유지하도록 사용자가 직접 켠 메모 목록(기본값은 '대화 유지 안 함').
+  keepContextAiNotes: [],
   lastNote: null,
   windowBounds: null,
   alwaysOnTop: false,
@@ -141,7 +141,7 @@ function loadSettings() {
     shortcuts: knownShortcuts(loaded),
     favorites: loaded && Array.isArray(loaded.favorites) ? loaded.favorites : [],
     viewOnlyNotes: loaded && Array.isArray(loaded.viewOnlyNotes) ? loaded.viewOnlyNotes : [],
-    statelessAiNotes: loaded && Array.isArray(loaded.statelessAiNotes) ? loaded.statelessAiNotes : [],
+    keepContextAiNotes: loaded && Array.isArray(loaded.keepContextAiNotes) ? loaded.keepContextAiNotes : [],
     noteShortcuts:
       loaded && loaded.noteShortcuts && typeof loaded.noteShortcuts === 'object' ? loaded.noteShortcuts : {},
     ai: normalizeAiSettings(loaded && loaded.ai),
@@ -174,7 +174,7 @@ function pruneMissing() {
   const existing = new Set(files);
   settings.favorites = settings.favorites.filter((id) => existing.has(id));
   settings.viewOnlyNotes = settings.viewOnlyNotes.filter((id) => existing.has(id));
-  settings.statelessAiNotes = settings.statelessAiNotes.filter((id) => existing.has(id));
+  settings.keepContextAiNotes = settings.keepContextAiNotes.filter((id) => existing.has(id));
   for (const id of Object.keys(settings.noteShortcuts)) {
     if (!existing.has(id)) delete settings.noteShortcuts[id];
   }

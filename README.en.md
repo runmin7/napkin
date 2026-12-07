@@ -2,6 +2,9 @@
 
 [한국어](./README.md) | **English**
 
+> ### <span style="color: #eb401b;">Windows 10 / 11 Only</span>
+> Does not support macOS or Linux.
+
 A tray-resident, autosaving scratchpad for Windows built on Electron.
 
 Whenever something comes to mind, press `Ctrl+Alt+M` to bring up the window, jot it down, and close it when you're done.
@@ -19,7 +22,7 @@ Even if you uninstall this app, every note opens cleanly in Windows Notepad.
 - **Local AI Note Assistant & Editing** — Ask questions and refine the current note using locally installed `gemini`, `claude`, or `agy` (Antigravity) CLIs
   - Click **`✨ AI`** (default `Ctrl+J`, remappable in `Shortcut Settings`) at the bottom-left to open an **in-window floating chat popup** alongside your note without obscuring the editor or side list
   - Switch freely among **`Gemini` · `Claude` · `AGY`** right from the chat popup header (only providers that have passed **`Test Connection`** in AI Settings are enabled; untested providers stay disabled and cannot be selected)
-  - **Per-note Context Mode (`대화 유지` vs `대화 유지 안 함`)** — Configure each note independently: disable context retention on massive reference notes where you only run standalone lookups, and keep multi-turn context enabled on analytical/drafting notes
+  - **Per-note Context Mode (`대화 유지 안 함` default vs `대화 유지`)** — Defaults to stateless single-shot lookups (`대화 유지 안 함`) on every note; turn on `대화 유지` only on specific analytical/drafting notes where you want multi-turn continuity
   - Both questions and answers include **`Copy`** (`복사하기`), plus one-click **`Replace Note`** (`본문 교체`) and **`Append to End`** (`끝에 추가`) actions backed by CodeMirror transactions (`Ctrl+Z` restores the previous note immediately)
   - Conversation history is tracked **independently per note**, with per-message **`×` delete** buttons and a **`Clear All`** (`전체 초기화`) reset button
   - **Fast-Fail feedback**: if a CLI is missing or unauthenticated, the popup fails immediately without hanging and provides a one-click shortcut to **`AI Settings`** while preserving your typed prompt
@@ -76,21 +79,7 @@ where agy
 Get-ChildItem -Path $HOME -Include gemini.cmd,claude.cmd,agy.exe -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName
 ```
 
-> **Windows Tip**: If `Get-Command` shows a `.ps1` shim or `where` lists an extensionless script alongside a `.cmd`/`.exe` file, enter the full path ending in **`.exe` or `.cmd`** (e.g., `C:\nvm4w\nodejs\claude.cmd` or `C:\Users\<User>\AppData\Local\agy\bin\agy.exe`).
-
-#### macOS / Linux (Bash · Zsh)
-
-```bash
-# Check absolute path of each CLI tool
-which gemini
-which claude
-which agy
-
-# Search the entire filesystem if not registered in PATH (may take some time)
-find / -name "gemini" -type f 2>/dev/null
-find / -name "claude" -type f 2>/dev/null
-find / -name "agy" -type f 2>/dev/null
-```
+> **Tip**: If `Get-Command` shows a `.ps1` shim or `where` lists an extensionless script alongside a `.cmd`/`.exe` file, enter the full path ending in **`.exe` or `.cmd`** (e.g., `C:\nvm4w\nodejs\claude.cmd` or `C:\Users\<User>\AppData\Local\agy\bin\agy.exe`).
 
 ### 2. AI Settings Fields Reference
 
@@ -111,10 +100,10 @@ Although each CLI invocation runs non-interactively (`-p`) as a single-shot proc
   - Every prompt is about your note, so **the full reference note is always sent on every query**, even if Context Turns is set to `0`.
   - By default, it captures the note snapshot at the moment you open the `✨ AI` popup.
   - If you edit the note manually while chatting, click **`메모 다시 읽기` (Reload Note)** at the top of the popup to refresh the snapshot. Using **`본문 교체` (Replace Note)** or **`끝에 추가` (Append)** refreshes the snapshot automatically.
-- **Per-note Context Mode (`대화 유지` vs `대화 유지 안 함`)**
-  - Click **`대화 유지 (N건)`** on the right side of the reference-note bar inside the AI popup to toggle **`대화 유지 안 함`** (No Context / Single-Shot) for that specific note (persisted per note).
-  - **No Context (`대화 유지 안 함`)**: Ideal for large reference notes where you only want isolated lookups — sends **only `Full Reference Note + New Question`** every time without any prior Q&A history.
-  - **Keep Context (`대화 유지`)**: Ideal for analytical docs where follow-up questions build on previous answers.
+- **Defaults to `대화 유지 안 함` (No Context); enable `대화 유지` per note when needed**
+  - Every note starts in **`대화 유지 안 함`** (No Context / Single-Shot) mode by default. Click the toggle on the right side of the reference-note bar inside the AI popup to turn on **`대화 유지 (N건)`** for that specific note (persisted per note).
+  - **No Context (`대화 유지 안 함` — Default)**: Sends **only `Full Reference Note + New Question`** every time without any prior Q&A history — ideal for large reference notes and clean standalone lookups.
+  - **Keep Context (`대화 유지`)**: Active only on notes where you explicitly turn it on, forwarding up to `N` recent Q&A turns for iterative analysis and drafting.
   - For example, if a note has **20 past Q&A turns** and is set to `대화 유지 (2건)`, sending your 21st question delivers three blocks to the AI:
     1. **Full Reference Note** — always included
     2. **Last 2 Q&A Turns** — turns #19 and #20 (older turns #1–#18 are omitted)
