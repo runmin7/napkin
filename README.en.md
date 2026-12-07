@@ -5,19 +5,27 @@
 > ### <span style="color: #eb401b;">Windows 10 / 11 Only</span>
 > Does not support macOS or Linux.
 
-A tray-resident, autosaving scratchpad for Windows built on Electron.
+## What It's Built For
 
-Whenever something comes to mind, press `Ctrl+Alt+M` to bring up the window, jot it down, and close it when you're done.
-There is no Save button — your note saves automatically after you pause typing, when the window loses focus, when switching notes, or when quitting the app.
+**It is not a document editor — it's an ultra-fast scratchpad for jotting down and clearing thoughts.**
 
-Every note stays a **plain `.txt` file** on disk. No proprietary format, no database.
-Even if you uninstall this app, every note opens cleanly in Windows Notepad.
+A tray-resident, autosaving notepad for Windows built on Electron. Instead of opening external files or offering heavy rich-text formatting, it focuses on **summoning a note by shortcut, writing immediately, and deleting it when done**.  
+Closing the window only **hides it in the background** rather than quitting, so there is no relaunch delay and no energy wasted hunting through folders. There is no Save button — notes save automatically when you pause typing, hide the window, or switch apps, and stay **plain `.txt` files** with no proprietary format or database so they open cleanly in Windows Notepad even if you uninstall the app.
+
+- **Best suited for**
+  - Instant call or meeting notes and temporary scratchpads summoned and dismissed mid-flow
+  - Lightweight short-term checklists and daily to-dos you write and delete quickly
+  - Always-ready snippets (phrases, commands, contacts) opened without searching via **Per-Note Global Shortcuts** and **View-Only on Open**
+  - Quickly polishing short drafts with Local AI and applying them right back into your note
+- **Not suited for**
+  - Opening or editing external documents (`.hwp`, `.docx`, `.pdf`)
+  - Formal reports or rich-text documents with embedded images and styled tables
 
 ## Features
 
 - **Autosave** — 0.6s after typing stops, on window blur, when switching notes, and before app quit
 - **Side Note List** — Always docked on the right: instant search, favorites, delete, context menu, and saved AI message count (`💬`) indicator
-- **Storage Location Switching (Local / OneNote · OneDrive)** — Open **`저장 위치 설정` (Storage Settings)** from the leftmost statusbar badge or the tray menu to switch live between **Local** (defaults to `%APPDATA%\빠른메모`, customizable) and **OneNote / Cloud** (your chosen synced folder path)
+- **Configurable Storage Directory** — Open **`저장 위치 설정` (Storage Settings)** from the system tray menu to point Quick Note at any local or cloud-synced directory (OneDrive, Google Drive, etc.), or reset back to the default `%APPDATA%\빠른메모` folder
 - **Markdown & Live Preview** — Editing keeps Markdown syntax visible with subtle syntax coloring; click the preview icon or press `Ctrl+E` to toggle formatted reading view in place
 - **View-Only on Open** — Right-click a finished reference note → `Open as view-only` (`열 때 조회 전용으로`) so it opens rendered by default (still editable anytime by toggling preview)
 - **Local AI Note Assistant & Editing** — Ask questions and refine the current note using locally installed `gemini`, `claude`, or `agy` (Antigravity) CLIs
@@ -144,10 +152,10 @@ Builds an unpacked, instant-launching Windows directory distribution in `dist/wi
 
 ## Data Storage
 
-By default, data lives under `%APPDATA%\빠른메모\`. Using **`저장 위치 설정` (Storage Settings)**, you can customize the local folder or switch to a **OneNote / OneDrive** synced folder so `notes\`, `ai-chats\`, and `settings.json` are read from that directory (`storage-config.json` and `ai-workdir\` always stay in local `%APPDATA%\빠른메모\`).
+By default, data lives under `%APPDATA%\빠른메모\`. Using **`저장 위치 설정` (Storage Settings)** in the tray menu, you can set any custom local or cloud-synced directory (e.g., OneDrive) so `notes\`, `ai-chats\`, and `settings.json` are read from that folder (`storage-config.json` and `ai-workdir\` always stay in local `%APPDATA%\빠른메모\`).
 
 ```
-%APPDATA%\빠른메모\ (or your configured Local / OneNote directory)
+%APPDATA%\빠른메모\ (or your configured storage directory)
 ├─ notes\
 │  └─ 20261016-103045.txt         One plain-text file per note (filename = note ID)
 ├─ ai-chats\
@@ -156,7 +164,7 @@ By default, data lives under `%APPDATA%\빠른메모\`. Using **`저장 위치 �
 ├─ settings.backup.json           Last known-good settings snapshot for automatic corruption recovery
 │
 └─ (Fixed in local %APPDATA%\빠른메모\)
-   ├─ storage-config.json         Selected storage mode (local / onenote) and folder paths
+   ├─ storage-config.json         Configured storage folder path (blank = default path)
    └─ ai-workdir\                 Isolated empty working directory for one-shot AI CLI runs
 ```
 
