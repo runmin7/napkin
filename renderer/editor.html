@@ -14,8 +14,8 @@
     <link rel="stylesheet" href="css/common.css" />
     <link rel="stylesheet" href="css/list.css" />
     <link rel="stylesheet" href="css/capture.css" />
-    <!-- 렌더링한 메모의 생김새. 규칙이 전부 .md-body 안으로 스코프돼 있어 순서와 무관하다. -->
     <link rel="stylesheet" href="css/preview.css" />
+    <link rel="stylesheet" href="css/ai.css" />
   </head>
   <body>
     <div class="editor-shell">
@@ -28,6 +28,8 @@
           <article id="md" class="md-body"></article>
         </div>
 
+        <div id="editor-toast" class="editor-toast" hidden></div>
+
         <aside id="side-list" class="side-list">
           <div class="side-head">
             <input id="search" type="search" placeholder="제목과 내용에서 찾기" autocomplete="off" />
@@ -35,6 +37,78 @@
           <div id="body" class="side-body"></div>
           <p class="side-foot">클릭 열기 · Delete 삭제 · 우클릭 단축키</p>
         </aside>
+
+        <!-- 왼쪽 하단에서 뜨는 창 내부 플로팅 AI 대화 팝업.
+             배경을 어둡게 덮지 않으므로 메모 본문을 함께 보며 질문·비교·반영할 수 있다. -->
+        <section id="ai-popup" class="ai-popup" aria-label="AI 대화" hidden>
+          <header class="ai-pop-head">
+            <button type="button" id="ai-open-settings-btn" class="ai-settings-pill" title="클릭하여 AI 설정 열기">
+              ✨ AI ⚙
+            </button>
+            <div class="ai-provider-switch" id="ai-provider-switch" role="group" aria-label="대화할 AI 선택">
+              <button type="button" class="ai-switch-btn" data-provider="gemini" disabled>Gemini</button>
+              <button type="button" class="ai-switch-btn" data-provider="claude" disabled>Claude</button>
+              <button type="button" class="ai-switch-btn" data-provider="agy" disabled>AGY</button>
+            </div>
+            <span class="spacer"></span>
+            <button type="button" id="ai-wide-btn" class="ai-head-btn" title="팝업 폭 넓히기 / 기본 폭">넓게</button>
+            <button type="button" id="ai-clear-btn" class="ai-head-btn danger" title="이 메모의 대화 이력 전체 초기화">
+              전체 초기화
+            </button>
+            <button type="button" id="ai-close-btn" class="ai-head-btn close" title="닫기 (Esc)">×</button>
+          </header>
+
+          <div class="ai-snapshot-bar">
+            <span class="ai-snapshot-info">
+              📄 참조 메모: <strong id="ai-snapshot-title">(빈 메모)</strong>
+              <em id="ai-snapshot-state">(열었을 때 기준)</em>
+            </span>
+            <div class="ai-snapshot-actions">
+              <button
+                type="button"
+                id="ai-keep-context-btn"
+                class="ai-context-mode-btn on"
+                title="이 메모의 대화 맥락 유지 설정 전환"
+              >
+                대화 유지 (6건)
+              </button>
+              <button
+                type="button"
+                id="ai-refresh-snap"
+                class="ai-snap-btn"
+                title="지금 편집기에 적힌 최신 내용으로 참조 메모를 갱신합니다"
+              >
+                메모 다시 읽기
+              </button>
+            </div>
+          </div>
+
+          <div id="ai-messages" class="ai-messages"></div>
+
+          <!-- 로컬 CLI 미설치·인증 만료 등 실패 시 즉시 노출되는 피드백 배너 -->
+          <div id="ai-error-card" class="ai-error-card" hidden>
+            <div class="ai-error-head">
+              <span id="ai-error-title">⚠️ AI 질의를 실행할 수 없습니다</span>
+              <button type="button" id="ai-error-dismiss" class="ai-msg-del" title="안내 닫기">×</button>
+            </div>
+            <div id="ai-error-msg" class="ai-error-msg"></div>
+            <pre id="ai-error-detail" class="ai-error-detail" hidden></pre>
+            <div class="ai-error-actions">
+              <button type="button" id="ai-error-settings" class="ai-err-btn primary">⚙ AI 설정 열기</button>
+              <button type="button" id="ai-error-log-btn" class="ai-err-btn" hidden>원인 로그 보기</button>
+              <button type="button" id="ai-error-retry" class="ai-err-btn">다시 시도</button>
+            </div>
+          </div>
+
+          <div class="ai-input-wrap">
+            <textarea
+              id="ai-input"
+              rows="2"
+              placeholder="질문 입력 (Enter 실행 · Shift+Enter 줄바꿈)"
+            ></textarea>
+            <button type="button" id="ai-send-btn" class="ai-send-btn">실행</button>
+          </div>
+        </section>
       </div>
 
       <div class="statusbar">
@@ -66,7 +140,7 @@
             />
           </svg>
         </button>
-        <button type="button" id="preview" class="icon-btn" title="view">
+        <button type="button" id="preview" class="icon-btn" title="미리보기 (Ctrl+E)">
           <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
             <path
               d="M4 2.2h5.2L13 6v7.8a.8.8 0 0 1-.8.8H4a.8.8 0 0 1-.8-.8V3a.8.8 0 0 1 .8-.8z"
@@ -86,6 +160,10 @@
           </svg>
         </button>
         <button type="button" id="star" class="icon-btn star" title="즐겨찾기">☆</button>
+        <span class="bar-divider" aria-hidden="true"></span>
+        <button type="button" id="ai-btn" class="ai-trigger" title="현재 메모 AI 대화 열기/닫기 (Ctrl + J)">
+          ✨ AI
+        </button>
         <span id="shortcut" class="badge" hidden></span>
         <span id="view-only" class="badge" hidden>조회 전용</span>
         <span class="spacer"></span>

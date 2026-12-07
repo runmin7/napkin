@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>AI 설정</title>
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/common.css" />
+    <link rel="stylesheet" href="css/ai-settings.css" />
+  </head>
+  <body>
+    <div class="pane">
+      <div class="pane-body">
+        <div class="group-label">AI 항목별 연결 설정 (연결 테스트 완료 항목만 대화창에서 활성화)</div>
+        <div class="provider-cards" id="provider-cards">
+          <button type="button" class="provider-card" data-provider="gemini">
+            <span class="p-top">
+              <span class="p-name">Gemini</span>
+              <span class="p-status">미확인</span>
+            </span>
+            <span class="p-cmd">gemini -p</span>
+          </button>
+          <button type="button" class="provider-card" data-provider="claude">
+            <span class="p-top">
+              <span class="p-name">Claude</span>
+              <span class="p-status">미확인</span>
+            </span>
+            <span class="p-cmd">claude -p</span>
+          </button>
+          <button type="button" class="provider-card" data-provider="agy">
+            <span class="p-top">
+              <span class="p-name">Antigravity</span>
+              <span class="p-status">미확인</span>
+            </span>
+            <span class="p-cmd">agy -p</span>
+          </button>
+        </div>
+
+        <div class="group-label">연속 대화 맥락 설정</div>
+        <div class="ai-field">
+          <div class="ai-field-head">
+            <label for="context-turns">이전 대화 맥락 포함 건수</label>
+            <span id="turns-readout" class="turns-readout">최근 6건</span>
+          </div>
+          <input id="context-turns" class="turns-range" type="range" min="0" max="20" step="1" value="6" />
+          <p class="sub-hint">
+            단건 CLI 질의 시 현재 메모와 함께 전달할 직전 질문·답변 세트 수입니다.
+            <code>0건</code>으로 두면 이전 대화를 빼고 현재 메모와 새 질문만 보냅니다.
+          </p>
+        </div>
+
+        <div class="group-label">선택한 AI 세부 옵션 (선택)</div>
+        <div class="ai-field">
+          <div class="ai-field-head">
+            <label for="cli-command">실행 명령어 / 파일 경로</label>
+            <span id="selected-provider-tag" class="provider-tag">Claude</span>
+          </div>
+          <input
+            id="cli-command"
+            type="text"
+            placeholder="비워 두면 기본 명령어(claude)를 PATH에서 자동 탐색합니다"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="sub-hint">
+            로컬 터미널에 미리 설정해 둔 CLI를 그대로 사용합니다. 기본 경로에서 찾지 못할 때만 전체 경로(예:
+            <code>C:\nvm4w\nodejs\claude.cmd</code>)를 입력해 주세요.
+          </p>
+        </div>
+
+        <div class="ai-field">
+          <div class="ai-field-head">
+            <label for="cli-model">모델 지정 (선택)</label>
+          </div>
+          <input
+            id="cli-model"
+            type="text"
+            placeholder="비워 두면 로컬 CLI 기본 모델을 사용합니다"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+
+        <div class="ai-field">
+          <div class="ai-field-head">
+            <label for="timeout-sec">응답 대기 제한 시간</label>
+          </div>
+          <div class="timeout-row">
+            <input
+              id="timeout-sec"
+              type="text"
+              inputmode="numeric"
+              placeholder="응답대기시간"
+              autocomplete="off"
+            />
+            <span class="unit-label">초</span>
+          </div>
+          <p class="sub-hint">
+            로컬 AI 응답을 최대 몇 초까지 기다릴지 입력하는 칸입니다(10~600초). 숫자를 모두 지워 비워 두면 기본값(120초)으로 동작하며, 제한 시간을 넘기면 실행을 자동 중단하고 알려 줍니다.
+          </p>
+        </div>
+      </div>
+
+      <div id="status-msg" class="ai-status-msg" hidden></div>
+
+      <div class="pane-foot">
+        <button type="button" id="test-btn">연결 테스트</button>
+        <span class="spacer"></span>
+        <button type="button" id="close-btn">닫기</button>
+        <button type="button" id="save-btn" class="primary">저장</button>
+      </div>
+    </div>
+    <script src="bundle/ai-settings.js"></script>
+  </body>
+</html>

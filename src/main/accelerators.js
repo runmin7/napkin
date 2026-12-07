@@ -6,12 +6,14 @@
 const { settings } = require('./settings-store');
 const { readNote, titleOf } = require('./note-store');
 // 설정 창도 같은 이름을 쓴다. 한쪽만 고쳐지지 않도록 shared에 둔다.
-const { SHORTCUT_LABELS } = require('../../shared/shortcut-labels');
+const { SHORTCUT_LABELS, GLOBAL_SHORTCUT_KEYS } = require('../../shared/shortcut-labels');
 
 // 메모 창이 떠 있을 때만 도는 고정 단축키(renderer/editor.js). 설정으로 바꿀 수 없고
 // 전역 단축키로도 내줄 수 없다. 여기 적어 두면 지정하려 할 때 미리 막힌다.
 const WINDOW_SHORTCUTS = {
   'Ctrl+N': '새 메모',
+  'Ctrl+E': '미리보기 전환',
+  'Ctrl+B': '굵게',
   'Ctrl+PageUp': '이전 메모',
   'Ctrl+PageDown': '다음 메모',
   'Ctrl+F': '메모 안에서 찾기',
@@ -42,4 +44,10 @@ function describeAccelerator(accelerator) {
   return owner ? `${accelerator} — ${owner}` : accelerator;
 }
 
-module.exports = { SHORTCUT_LABELS, WINDOW_SHORTCUTS, findAcceleratorOwner, describeAccelerator };
+module.exports = {
+  SHORTCUT_LABELS,
+  GLOBAL_SHORTCUT_KEYS,
+  WINDOW_SHORTCUTS,
+  findAcceleratorOwner,
+  describeAccelerator,
+};

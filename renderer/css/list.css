@@ -95,6 +95,11 @@
   padding: 0 4px;
 }
 
+.row .meta .ai-tag {
+  color: var(--ink-soft);
+  font-size: 10.5px;
+}
+
 /* 삭제 버튼. 별과 마찬가지로 마우스를 올렸을 때만 드러난다. */
 .row .remove {
   flex: none;

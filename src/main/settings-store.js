@@ -7,20 +7,40 @@ const fs = require('fs');
 const { SETTINGS_PATH, BACKUP_PATH, listNoteFiles } = require('./paths');
 const { writeAtomic } = require('./atomic-write');
 
+const AI_PROVIDERS = ['gemini', 'claude', 'agy'];
+const DEFAULT_TIMEOUT_SEC = 120;
+
+const DEFAULT_AI_SETTINGS = {
+  provider: 'claude',
+  // 단건 CLI 질의 시 함께 실어 보낼 직전 질문·답변 세트 수(0이면 이전 대화 미포함).
+  contextTurns: 6,
+  // 숫자를 비워 두면(null) 실행 시 기본값(120초)을 쓴다.
+  timeoutSec: DEFAULT_TIMEOUT_SEC,
+  providers: {
+    gemini: { command: '', model: '', verified: false, verifiedCommand: null },
+    claude: { command: '', model: '', verified: false, verifiedCommand: null },
+    agy: { command: '', model: '', verified: false, verifiedCommand: null },
+  },
+};
+
 const DEFAULT_SETTINGS = {
-  // 여기 적힌 것만 전역 단축키로 남는다. knownShortcuts()가 이 키 목록으로 걸러내므로,
+  // 설정 창에서 지정할 수 있는 기본 단축키들. knownShortcuts()가 이 키 목록으로 걸러내므로,
   // 예전에 쓰던 조합이 설정 파일에 남아 있어도 읽어들이는 순간 함께 정리된다.
   shortcuts: {
     toggleWindow: 'Ctrl+Alt+M',
+    toggleAi: 'Ctrl+J',
   },
   favorites: [],
   noteShortcuts: {},
   // 조회 전용으로 표시한 메모. 열면 편집기 대신 렌더링된 모습이 먼저 나온다.
   // 잠그는 것이 아니라 여는 순간의 기본값일 뿐이라, 미리보기 버튼을 누르면 그 자리에서 편집으로 돌아간다.
   viewOnlyNotes: [],
+  // AI 대화 시 이전 질문·답변을 보내지 않고 매번 메모 본문과 단건 질문만 보내도록 지정한 메모 목록.
+  statelessAiNotes: [],
   lastNote: null,
   windowBounds: null,
   alwaysOnTop: false,
+  ai: DEFAULT_AI_SETTINGS,
 };
 
 // 설정 객체는 참조를 고정한다. 여러 모듈이 이 객체를 그대로 들고 쓰기 때문에,
@@ -58,6 +78,47 @@ function knownShortcuts(loaded) {
   return result;
 }
 
+function normalizeAiSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const provider = AI_PROVIDERS.includes(src.provider) ? src.provider : DEFAULT_AI_SETTINGS.provider;
+
+  const rawTurns = Number(src.contextTurns);
+  const contextTurns = Number.isFinite(rawTurns)
+    ? Math.max(0, Math.min(20, Math.round(rawTurns)))
+    : DEFAULT_AI_SETTINGS.contextTurns;
+
+  let timeoutSec = null;
+  if (src.timeoutSec !== null && src.timeoutSec !== '' && src.timeoutSec !== undefined) {
+    const parsed = Number(src.timeoutSec);
+    timeoutSec = Number.isFinite(parsed) ? Math.max(10, Math.min(600, Math.round(parsed))) : DEFAULT_TIMEOUT_SEC;
+  }
+
+  const rawProviders = src.providers && typeof src.providers === 'object' ? src.providers : {};
+  const providers = {};
+  for (const key of AI_PROVIDERS) {
+    const item = rawProviders[key] && typeof rawProviders[key] === 'object' ? rawProviders[key] : {};
+    const command = typeof item.command === 'string' ? item.command.trim() : '';
+    const model = typeof item.model === 'string' ? item.model.trim() : '';
+    const verifiedCommand = typeof item.verifiedCommand === 'string' ? item.verifiedCommand.trim() : null;
+    // 연결 테스트를 통과했을 때의 실행 명령어와 지금 적힌 명령어가 같을 때만 검증 완료로 인정한다.
+    const verified = Boolean(item.verified) && verifiedCommand !== null && verifiedCommand === command;
+    providers[key] = {
+      command,
+      model,
+      verified,
+      verifiedCommand: verified ? verifiedCommand : null,
+    };
+  }
+
+  // 현재 선택된 provider가 미검증인데 검증 완료된 다른 AI가 있다면 그쪽으로 맞춰 준다.
+  const finalProvider =
+    providers[provider].verified
+      ? provider
+      : AI_PROVIDERS.find((k) => providers[k].verified) || provider;
+
+  return { provider: finalProvider, contextTurns, timeoutSec, providers };
+}
+
 // 설정을 통째로 잃었으면 true를 돌려준다. 부른 쪽이 그 사실을 사용자에게 알린다.
 function loadSettings() {
   const hadFile = fs.existsSync(SETTINGS_PATH);
@@ -80,8 +141,10 @@ function loadSettings() {
     shortcuts: knownShortcuts(loaded),
     favorites: loaded && Array.isArray(loaded.favorites) ? loaded.favorites : [],
     viewOnlyNotes: loaded && Array.isArray(loaded.viewOnlyNotes) ? loaded.viewOnlyNotes : [],
+    statelessAiNotes: loaded && Array.isArray(loaded.statelessAiNotes) ? loaded.statelessAiNotes : [],
     noteShortcuts:
       loaded && loaded.noteShortcuts && typeof loaded.noteShortcuts === 'object' ? loaded.noteShortcuts : {},
+    ai: normalizeAiSettings(loaded && loaded.ai),
   });
   pruneMissing();
 
@@ -111,6 +174,7 @@ function pruneMissing() {
   const existing = new Set(files);
   settings.favorites = settings.favorites.filter((id) => existing.has(id));
   settings.viewOnlyNotes = settings.viewOnlyNotes.filter((id) => existing.has(id));
+  settings.statelessAiNotes = settings.statelessAiNotes.filter((id) => existing.has(id));
   for (const id of Object.keys(settings.noteShortcuts)) {
     if (!existing.has(id)) delete settings.noteShortcuts[id];
   }
@@ -124,4 +188,13 @@ function rememberLastNote(id) {
   saveSettings();
 }
 
-module.exports = { settings, loadSettings, saveSettings, pruneMissing, rememberLastNote };
+module.exports = {
+  AI_PROVIDERS,
+  DEFAULT_TIMEOUT_SEC,
+  normalizeAiSettings,
+  settings,
+  loadSettings,
+  saveSettings,
+  pruneMissing,
+  rememberLastNote,
+};

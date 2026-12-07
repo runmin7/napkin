@@ -9,10 +9,13 @@
   --line: #e5e2da;
   --line-soft: #efece5;
   --accent: #12857c;
+  --accent-hover: #0d6b63;
   --accent-soft: #e2f0ee;
   --hover: #f2efe8;
   --select: #e6efee;
   --danger: #b03a2e;
+  --danger-soft: #fdf1f0;
+  --shadow-float: 0 14px 38px rgba(20, 24, 30, 0.16), 0 2px 8px rgba(20, 24, 30, 0.08);
   /* 마크다운 문법 기호(# ** ` > - | ~~). 본문 글자와 뚜렷이 갈라져야
      이 메모가 마크다운으로 쓰였다는 것이 한눈에 보인다.
      청록 계열은 코드·링크·목록이 이미 쓰고 있어 피했다. */
@@ -32,10 +35,13 @@
     --line: #2c333b;
     --line-soft: #262c33;
     --accent: #45c0b2;
+    --accent-hover: #2da396;
     --accent-soft: #17332f;
     --hover: #232a31;
     --select: #1e3b37;
     --danger: #e0796b;
+    --danger-soft: #2c1b1a;
+    --shadow-float: 0 18px 44px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.35);
     /* 어두운 화면에서는 같은 자홍이 가라앉는다. 한 단계 밝은 쪽으로 옮긴다. */
     --syntax: #e289ac;
     --match: #ff9632;

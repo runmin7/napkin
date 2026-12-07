@@ -1,8 +1,9 @@
 // 편집 창. 본문 편집기, 상태바, 그리고 오른쪽 목록 패널을 한 화면에 엮는다.
 
 import { createEditor } from '../editor-engine.js';
-import { prettyAccelerator, isCapturing } from './keycapture.js';
+import { toAccelerator, prettyAccelerator, isCapturing } from './keycapture.js';
 import { createNotePanel } from './list.js';
+import { createAiPanel } from './ai-panel.js';
 
 const starEl = document.getElementById('star');
 const shortcutEl = document.getElementById('shortcut');
@@ -13,6 +14,17 @@ const editorEl = document.getElementById('editor');
 const readerEl = document.getElementById('reader');
 const mdEl = document.getElementById('md');
 const previewBtn = document.getElementById('preview');
+const toastEl = document.getElementById('editor-toast');
+
+let toastTimer = null;
+function showEditorToast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.hidden = true;
+  }, 2200);
+}
 
 // 공백을 뺀 글자 수. 띄어쓰기·탭·줄바꿈을 모두 제외한다(한글 워드프로세서의 '공백 제외'와 같은 기준).
 function updateCount(text) {
@@ -38,7 +50,23 @@ const editor = createEditor(editorEl, {
     if (!savedEl.classList.contains('failed')) setStatus('');
     updateCount(text);
     api.editor.draft(text);
+    aiPanel.onEditorChanged(text);
   },
+});
+
+const aiPanel = createAiPanel({
+  getEditorText: () => editor.getText(),
+  onReplaceNote: (text) => {
+    if (reading) setReading(false);
+    editor.replaceAll(text);
+    showEditorToast('본문 교체 완료 ✓ (Ctrl+Z로 되돌리기 가능)');
+  },
+  onAppendNote: (text) => {
+    if (reading) setReading(false);
+    editor.appendText(text);
+    showEditorToast('메모 끝에 추가 완료 ✓ (Ctrl+Z로 되돌리기 가능)');
+  },
+  onReturnFocus: () => focusEditor(),
 });
 
 // 즐겨찾기도 파일이 있어야 걸 수 있다. 한 글자도 쓰지 않은 새 메모에서 누른 경우를 구분해 알린다.
@@ -89,7 +117,7 @@ function setReading(next, html) {
   readerEl.hidden = !next;
   editorEl.hidden = next;
   previewBtn.classList.toggle('on', next);
-  previewBtn.title = next ? '편집' : 'view';
+  previewBtn.title = next ? '편집 (Ctrl+E)' : '미리보기 (Ctrl+E)';
 
   if (next) {
     putHtml(html);
@@ -129,6 +157,7 @@ api.editor.onLoad((payload) => {
   if (!keepPanelFocus) focusEditor();
 
   panel.setCurrent(payload.id);
+  aiPanel.onNoteLoaded(payload.id, payload.content);
   setStatus(payload.id ? '' : '새 메모');
 });
 
@@ -137,7 +166,10 @@ api.editor.onMeta(applyMeta);
 api.editor.onSaved((payload) => {
   const at = new Date(payload.at);
   setStatus(`저장됨 ${at.toLocaleTimeString('ko-KR')}`);
-  if (payload && payload.id) panel.syncNewCurrent(payload.id);
+  if (payload && payload.id) {
+    panel.syncNewCurrent(payload.id);
+    aiPanel.onNoteSaved(payload.id);
+  }
 });
 
 // 이 앱이 사용자와 맺은 약속은 "저장은 알아서 된다"이다. 그 약속이 깨지는 순간이
@@ -148,10 +180,19 @@ api.editor.onSaveFailed((payload) => {
 });
 
 const pinBtn = document.getElementById('pin');
+const aiTriggerBtn = document.getElementById('ai-btn');
+let appShortcuts = { toggleAi: 'Ctrl+J' };
 
 api.editor.onPin((on) => {
   pinBtn.classList.toggle('on', on);
   pinBtn.title = on ? '항상 위 고정 해제' : '항상 위에 고정';
+});
+
+api.editor.onShortcuts((next) => {
+  if (!next || typeof next !== 'object') return;
+  appShortcuts = { ...appShortcuts, ...next };
+  const label = appShortcuts.toggleAi ? ` (${prettyAccelerator(appShortcuts.toggleAi)})` : '';
+  aiTriggerBtn.title = `현재 메모 AI 대화 열기/닫기${label}`;
 });
 
 /* ---------------------------------------------------------------- 상태바 버튼 */
@@ -225,6 +266,12 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  // AI 대화 팝업이 열려 있으면 창을 숨기지 않고 팝업만 먼저 닫는다.
+  if (aiPanel.isOpen()) {
+    aiPanel.close(true);
+    return;
+  }
+
   // 목록은 늘 붙어 있으므로 닫는 대신 읽거나 쓰던 자리로 돌아간다.
   if (panel.containsFocus()) {
     if (panel.clearSearch()) return;
@@ -238,11 +285,20 @@ document.addEventListener('keydown', (e) => {
 // 창 안에서만 도는 단축키. 편집기든 목록이든 커서가 어디 있어도 같게 동작한다.
 // 배경에서 부르는 전역 단축키는 메인 프로세스가 따로 들고 있다.
 document.addEventListener('keydown', (e) => {
-  if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
   // 편집기가 이미 가져간 키는 건드리지 않는다. Ctrl+F로 연 찾기 패널이 여기에 해당한다.
   if (e.defaultPrevented) return;
   // 단축키를 받아내는 창이 떠 있으면 그쪽이 먼저 가져간다.
   if (isCapturing()) return;
+
+  // 단축키 설정 창에서 지정한 AI 대화 열기/닫기 조합(Ctrl·Alt·Shift 조합 모두 지원).
+  const pressed = toAccelerator(e);
+  if (pressed && appShortcuts.toggleAi && pressed === appShortcuts.toggleAi) {
+    e.preventDefault();
+    aiPanel.toggle();
+    return;
+  }
+
+  if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
 
   // 목록에서 위아래로 한 칸씩. 지금 화면에 보이는 순서를 그대로 넘긴다.
   if (e.key === 'PageUp') api.editor.navigate('up', panel.visibleIds());

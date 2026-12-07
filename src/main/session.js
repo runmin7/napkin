@@ -9,7 +9,7 @@
 
 const { dialog, shell } = require('electron');
 const { NOTES_DIR } = require('./paths');
-const { settings, saveSettings, pruneMissing, rememberLastNote } = require('./settings-store');
+const { AI_PROVIDERS, settings, normalizeAiSettings, saveSettings, pruneMissing, rememberLastNote } = require('./settings-store');
 const {
   isNoteId,
   notePath,
@@ -22,12 +22,14 @@ const {
   noteIdsByRecency,
 } = require('./note-store');
 const { setQuery, buildList, noteIdsInListOrder } = require('./note-list');
-const { SHORTCUT_LABELS, findAcceleratorOwner } = require('./accelerators');
+const { SHORTCUT_LABELS, GLOBAL_SHORTCUT_KEYS, findAcceleratorOwner } = require('./accelerators');
 const { applyShortcuts, registerShortcuts } = require('./shortcuts');
 const { renderMarkdown } = require('./markdown');
+const aiStore = require('./ai-store');
+const aiRunner = require('./ai-runner');
 const windows = require('./windows');
 const saveFailure = require('./save-failure');
-const { NOTE, LIST } = require('../../shared/channels');
+const { EDITOR, NOTE, LIST, AI } = require('../../shared/channels');
 
 // draft 객체는 참조를 고정한다. 내용을 갈아 끼울 때도 새 객체를 만들지 않고 덮어쓴다.
 const draft = { id: null, content: '', savedContent: null };
@@ -39,10 +41,14 @@ let navOrder = null;
 // 그 순서가 검색으로 걸러진 것이었는지. 걸러진 범위는 훑는 내내 지켜야 한다.
 let navFiltered = false;
 
+// 아직 파일 id가 없는 새 메모에서 미리 정해 둔 '대화 유지' 여부.
+let pendingNewNoteKeepContext = true;
+
 /* ---------------------------------------------------------------- 자동 저장 */
 
 function replaceDraft(id, content, savedContent) {
   Object.assign(draft, { id, content, savedContent });
+  pendingNewNoteKeepContext = true;
 }
 
 // 아직 디스크에 닿지 않은 편집 내용. 목록과 검색이 방금 친 글자까지 보게 한다.
@@ -77,6 +83,11 @@ function flushDraft() {
     if (draft.content.trim() === '') return null;
     draft.id = createNoteId();
     draft.savedContent = null;
+    if (!pendingNewNoteKeepContext && !settings.statelessAiNotes.includes(draft.id)) {
+      settings.statelessAiNotes.push(draft.id);
+      saveSettings();
+    }
+    pendingNewNoteKeepContext = true;
   }
   // 내용이 그대로면 쓰지 않는다. 열어보기만 했을 때 수정시각이 밀려 목록 순서가 뒤바뀌는 것을 막는다.
   if (!isDirty()) return draft.id;
@@ -358,6 +369,11 @@ function openSettings() {
   windows.openSettingsWindow();
 }
 
+function openAiSettings() {
+  flushDraft();
+  windows.openAiSettingsWindow();
+}
+
 // 지금 보고 있는 내용을 렌더링해 돌려준다. 띄우는 일은 편집 창이 한다 — 여기는 창을 모른다.
 // 표가 격자로 보이고 제목이 제 크기로 보이는 모습이 이 결과다.
 // 안 되는 이유를 함께 돌려준다. 화면이 그 이유대로 다른 말을 해 줘야,
@@ -416,8 +432,10 @@ async function deleteNote(id) {
 
   settings.favorites = settings.favorites.filter((f) => f !== id);
   settings.viewOnlyNotes = settings.viewOnlyNotes.filter((v) => v !== id);
+  settings.statelessAiNotes = settings.statelessAiNotes.filter((s) => s !== id);
   delete settings.noteShortcuts[id];
   if (settings.lastNote === id) settings.lastNote = null;
+  aiStore.removeChatFile(id);
   saveSettings();
   applyShortcuts();
   navOrder = null;
@@ -484,8 +502,10 @@ function saveGlobalShortcuts(next) {
   // 지금 쓰이는 키만 골라 담는다. next를 통째로 넣으면 설정 창에서 없앤 항목이
   // 화면이 보낸 값을 타고 설정 파일에 되살아난다.
   settings.shortcuts = Object.fromEntries(keys.map((key) => [key, next[key]]));
-  const failed = applyShortcuts({ expect: keys.map((key) => next[key]) });
-  const failedKeys = keys.filter((key) => failed.includes(settings.shortcuts[key]));
+  // OS 전역으로 등록하는 단축키만 등록 성공 여부를 확인한다(창 내부 단축키인 toggleAi는 OS에 걸지 않는다).
+  const globalExpect = GLOBAL_SHORTCUT_KEYS.map((key) => next[key]).filter(Boolean);
+  const failed = applyShortcuts({ expect: globalExpect });
+  const failedKeys = GLOBAL_SHORTCUT_KEYS.filter((key) => failed.includes(settings.shortcuts[key]));
   if (failedKeys.length > 0) {
     // 하나라도 등록에 실패하면 통째로 되돌린다. 단축키가 반만 먹는 상태를 만들지 않는다.
     settings.shortcuts = previous;
@@ -495,7 +515,263 @@ function saveGlobalShortcuts(next) {
   }
   saveSettings();
   refreshSettingsWindow();
+  windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
   return { ok: true };
+}
+
+/* ---------------------------------------------------------------- AI 대화와 설정 */
+
+function decorateAiMessage(msg) {
+  if (!msg || msg.role !== 'assistant') return msg;
+  let html = '';
+  try {
+    html = renderMarkdown(msg.content);
+  } catch {
+    html = '';
+  }
+  return { ...msg, html };
+}
+
+function aiConfigSummary() {
+  const verifiedProviders = {};
+  for (const key of AI_PROVIDERS) {
+    verifiedProviders[key] = Boolean(settings.ai.providers[key] && settings.ai.providers[key].verified);
+  }
+  const activeProvider = verifiedProviders[settings.ai.provider]
+    ? settings.ai.provider
+    : AI_PROVIDERS.find((key) => verifiedProviders[key]) || null;
+
+  return {
+    provider: activeProvider,
+    providerLabel: activeProvider ? aiRunner.providerLabelOf(activeProvider) : null,
+    contextTurns: settings.ai.contextTurns,
+    timeoutSec: settings.ai.timeoutSec,
+    verifiedProviders,
+  };
+}
+
+function isNoteKeepContext(noteId) {
+  if (!noteId) return pendingNewNoteKeepContext;
+  return !settings.statelessAiNotes.includes(noteId);
+}
+
+function setNoteKeepContext({ noteId, keepContext } = {}) {
+  const keep = Boolean(keepContext);
+  if (!noteId) {
+    pendingNewNoteKeepContext = keep;
+    return { ok: true, noteId: null, keepContext: keep };
+  }
+  if (!isNoteId(noteId)) {
+    return { ok: false, keepContext: true };
+  }
+  const idx = settings.statelessAiNotes.indexOf(noteId);
+  if (keep && idx !== -1) {
+    settings.statelessAiNotes.splice(idx, 1);
+    saveSettings();
+  } else if (!keep && idx === -1) {
+    settings.statelessAiNotes.push(noteId);
+    saveSettings();
+  }
+  return { ok: true, noteId, keepContext: keep };
+}
+
+// AI 팝업을 열거나 다른 메모로 전환했을 때 부른다.
+// 빈 새 메모는 열기만 해서는 파일을 만들지 않고, 실제로 첫 질문을 보낼 때 id를 확정한다.
+function getAiSession() {
+  flushDraft();
+  const noteId = draft.id;
+  const messages = noteId ? aiStore.getHistory(noteId).map(decorateAiMessage) : [];
+  return {
+    noteId,
+    title: titleOf(draft.content) || '(빈 메모)',
+    noteSnapshot: draft.content,
+    keepContext: isNoteKeepContext(noteId),
+    messages,
+    config: aiConfigSummary(),
+  };
+}
+
+// 빈 새 메모에서 곧바로 AI에게 초안 작성을 시키는 경우에도 대화가 남을 메모 id를 만들어 준다.
+function ensureNoteForAi() {
+  const flushed = flushDraft();
+  if (flushed) return flushed;
+
+  const id = createNoteId();
+  const failure = writeNote(id, draft.content);
+  if (failure) {
+    saveFailure.report(failure);
+    return null;
+  }
+  saveFailure.clear();
+  draft.id = id;
+  draft.savedContent = draft.content;
+  if (!pendingNewNoteKeepContext && !settings.statelessAiNotes.includes(id)) {
+    settings.statelessAiNotes.push(id);
+    saveSettings();
+  }
+  pendingNewNoteKeepContext = true;
+  rememberLastNote(id);
+  windows.sendToEditor(NOTE.SAVED, { id, at: Date.now() });
+  refreshList();
+  return id;
+}
+
+async function askAi({ noteId: requestedNoteId, noteSnapshot, question } = {}) {
+  const trimmedQ = typeof question === 'string' ? question.trim() : '';
+  if (!trimmedQ) {
+    return { ok: false, errorCode: 'EMPTY_QUESTION', message: '질문 내용을 입력해 주세요.' };
+  }
+
+  const summary = aiConfigSummary();
+  if (!summary.provider) {
+    return {
+      ok: false,
+      errorCode: 'NOT_VERIFIED',
+      providerLabel: 'AI',
+      elapsedMs: 0,
+      message: '아직 연결 테스트가 완료된 AI가 없습니다. [AI 설정]에서 사용할 AI의 연결 테스트를 먼저 완료해 주세요.',
+      detail: '',
+    };
+  }
+
+  // 현재 활성 provider가 검증된 항목을 가리키도록 맞춘다.
+  if (settings.ai.provider !== summary.provider) {
+    settings.ai.provider = summary.provider;
+    saveSettings();
+  }
+
+  let targetId = isNoteId(requestedNoteId) && noteExists(requestedNoteId) ? requestedNoteId : null;
+  if (!targetId) {
+    targetId = ensureNoteForAi();
+  }
+  if (!targetId) {
+    return { ok: false, errorCode: 'NOTE_SAVE_FAILED', message: '메모 파일을 준비하지 못해 질의를 시작할 수 없습니다.' };
+  }
+
+  const snapshot = typeof noteSnapshot === 'string' ? noteSnapshot : readNote(targetId);
+  const history = aiStore.getHistory(targetId);
+  const keepContext = isNoteKeepContext(targetId);
+  const effectiveAiSettings = {
+    ...settings.ai,
+    contextTurns: keepContext ? settings.ai.contextTurns : 0,
+  };
+
+  const result = await aiRunner.runAiQuery({
+    aiSettings: effectiveAiSettings,
+    noteSnapshot: snapshot,
+    history,
+    question: trimmedQ,
+  });
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      cancelled: Boolean(result.cancelled),
+      noteId: targetId,
+      provider: result.provider,
+      providerLabel: result.providerLabel,
+      errorCode: result.errorCode,
+      elapsedMs: result.elapsedMs,
+      message: result.message,
+      detail: result.detail || '',
+    };
+  }
+
+  const appended = aiStore.appendExchange(targetId, {
+    question: trimmedQ,
+    answer: result.answer,
+    provider: result.providerLabel,
+    elapsedMs: result.elapsedMs,
+  });
+  refreshList();
+
+  return {
+    ok: true,
+    noteId: targetId,
+    userMsg: appended.userMsg,
+    assistantMsg: decorateAiMessage(appended.assistantMsg),
+    messages: appended.messages.map(decorateAiMessage),
+  };
+}
+
+function deleteAiMessage(noteId, messageId) {
+  if (!isNoteId(noteId)) return { ok: false, messages: [] };
+  const next = aiStore.deleteMessage(noteId, messageId);
+  refreshList();
+  return { ok: true, noteId, messages: next.map(decorateAiMessage) };
+}
+
+function clearAiHistory(noteId) {
+  if (!isNoteId(noteId)) return { ok: false, messages: [] };
+  aiStore.clearHistory(noteId);
+  refreshList();
+  return { ok: true, noteId, messages: [] };
+}
+
+function aiSettingsPayload() {
+  return {
+    ai: JSON.parse(JSON.stringify(settings.ai)),
+  };
+}
+
+function refreshAiSettingsWindow() {
+  if (!windows.hasAiSettingsWindow()) return;
+  windows.sendToAiSettings(aiSettingsPayload());
+}
+
+function selectAiProvider(provider) {
+  if (!AI_PROVIDERS.includes(provider)) {
+    return { ok: false, reason: '알 수 없는 AI 항목입니다.' };
+  }
+  const slot = settings.ai.providers && settings.ai.providers[provider];
+  if (!slot || !slot.verified) {
+    return { ok: false, reason: 'AI 설정에서 연결 테스트를 완료한 항목만 선택할 수 있습니다.' };
+  }
+  settings.ai.provider = provider;
+  saveSettings();
+  refreshAiSettingsWindow();
+  const config = aiConfigSummary();
+  windows.sendToEditor(AI.CONFIG, config);
+  return { ok: true, config };
+}
+
+function saveAiSettings(nextAi) {
+  settings.ai = normalizeAiSettings(nextAi);
+  saveSettings();
+  refreshAiSettingsWindow();
+  windows.sendToEditor(AI.CONFIG, aiConfigSummary());
+  return { ok: true, ai: JSON.parse(JSON.stringify(settings.ai)), config: aiConfigSummary() };
+}
+
+// 연결 테스트 결과를 즉시 설정에 기록한다. 통과한 항목만 대화창에서 활성화된다.
+async function testAndRecordAiConnection({ provider, command, model } = {}) {
+  const providerKey = AI_PROVIDERS.includes(provider) ? provider : settings.ai.provider;
+  const trimmedCmd = typeof command === 'string' ? command.trim() : '';
+  const res = await aiRunner.testCliConnection({ provider: providerKey, command: trimmedCmd });
+
+  const slot = settings.ai.providers[providerKey] || { command: '', model: '', verified: false, verifiedCommand: null };
+  slot.command = trimmedCmd;
+  if (typeof model === 'string') slot.model = model.trim();
+
+  if (res && res.ok) {
+    slot.verified = true;
+    slot.verifiedCommand = trimmedCmd;
+    settings.ai.provider = providerKey;
+  } else {
+    slot.verified = false;
+    slot.verifiedCommand = null;
+  }
+  settings.ai.providers[providerKey] = slot;
+  settings.ai = normalizeAiSettings(settings.ai);
+  saveSettings();
+
+  const config = aiConfigSummary();
+  windows.sendToEditor(AI.CONFIG, config);
+  return {
+    ...res,
+    ai: JSON.parse(JSON.stringify(settings.ai)),
+    config,
+  };
 }
 
 module.exports = {
@@ -531,6 +807,7 @@ module.exports = {
 
   // 딸린 창과 렌더링
   openSettings,
+  openAiSettings,
   renderCurrent,
 
   // 삭제와 단축키
@@ -538,4 +815,17 @@ module.exports = {
   assignNoteShortcut,
   clearNoteShortcut,
   saveGlobalShortcuts,
+
+  // AI 대화와 설정
+  getAiSession,
+  askAi,
+  cancelAi: aiRunner.cancelActiveRun,
+  selectAiProvider,
+  setNoteKeepContext,
+  deleteAiMessage,
+  clearAiHistory,
+  aiSettingsPayload,
+  refreshAiSettingsWindow,
+  saveAiSettings,
+  testAndRecordAiConnection,
 };

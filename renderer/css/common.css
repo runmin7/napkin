@@ -77,7 +77,9 @@ button.primary {
 }
 
 button.primary:hover {
-  filter: brightness(1.08);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
 }
 
 button.link {

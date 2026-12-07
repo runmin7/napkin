@@ -20,6 +20,8 @@
 const { app, dialog } = require('electron');
 const { ensureDirs, sweepTempNotes, SETTINGS_PATH } = require('./src/main/paths');
 const { loadSettings } = require('./src/main/settings-store');
+const { pruneOrphanChats } = require('./src/main/ai-store');
+const { cancelActiveRun } = require('./src/main/ai-runner');
 const shortcuts = require('./src/main/shortcuts');
 const windows = require('./src/main/windows');
 const session = require('./src/main/session');
@@ -57,6 +59,7 @@ if (!gotLock) {
     ensureDirs();
     sweepTempNotes();
     const settingsLost = loadSettings();
+    pruneOrphanChats();
     wireModules();
     registerIpc();
     setUpTray();
@@ -89,6 +92,7 @@ if (!gotLock) {
     }
 
     windows.markQuitting();
+    cancelActiveRun();
     // 창을 옮긴 직후 종료해도 마지막 위치가 남도록 미뤄 둔 기록을 지금 쓴다.
     windows.flushBounds();
   });

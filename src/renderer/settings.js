@@ -73,9 +73,12 @@ function clearMessage() {
 for (const slot of document.querySelectorAll('.keyslot')) {
   slot.addEventListener('click', async () => {
     const key = slot.dataset.key;
+    const isWindowScope = slot.dataset.scope === 'window';
     const picked = await captureShortcut({
       title: SHORTCUT_LABELS[key],
-      target: '전역 단축키 · 다른 프로그램을 쓰는 중에도 동작합니다',
+      target: isWindowScope
+        ? '메모창 단축키 · 빠른 메모 창이 열려 있을 때 동작합니다'
+        : '전역 단축키 · 다른 프로그램을 쓰는 중에도 동작합니다',
       current: shortcuts[key],
       // 여기서는 받아만 두고, 실제 등록은 저장할 때 한꺼번에 확인한다.
       verify: (accelerator) => {

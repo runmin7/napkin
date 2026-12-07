@@ -1,17 +1,17 @@
-// 전역 단축키의 이름.
+// 단축키 설정 창에서 바꿀 수 있는 기본 단축키들의 이름과 동작 범위.
 //
 // 설정 창(단축키를 받아내는 팝업 제목)과 메인 프로세스(중복·등록 실패 안내)가 같은 이름을
 // 불러야 한다. 따로 적어 두면 한쪽만 고쳐져 같은 단축키가 화면마다 다른 이름으로 불린다.
 //
-// 이 파일은 메인과 화면 양쪽에서 읽힌다. 메인은 CommonJS로 그대로 읽고, 화면 쪽은
-// esbuild가 번들에 넣어 준다.
+// toggleWindow는 다른 프로그램을 쓰는 중에도 동작하는 OS 전역 단축키이고,
+// toggleAi는 빠른 메모 창이 열려 있을 때 동작하는 창 내부 단축키다(전역으로 걸면 다른 앱의
+// 단축키까지 가로채기 때문이다).
 
-// 이름은 설정 창에 보이는 대로 적는다. renderer/settings.html의 .field-label과 같은 글자여야
-// 필드 이름과 그 필드를 눌렀을 때 뜨는 팝업 제목이 어긋나지 않는다.
-// 새 메모는 전역 단축키로 내주지 않는다. 메모 창 안의 Ctrl+N이 그 일을 하고,
-// 창이 없을 때는 트레이 메뉴에 있다(src/main/tray.js).
 const SHORTCUT_LABELS = {
   toggleWindow: '창 보이기 / 숨기기',
+  toggleAi: 'AI 대화 열기 / 닫기',
 };
 
-module.exports = { SHORTCUT_LABELS };
+const GLOBAL_SHORTCUT_KEYS = ['toggleWindow'];
+
+module.exports = { SHORTCUT_LABELS, GLOBAL_SHORTCUT_KEYS };

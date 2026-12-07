@@ -4,7 +4,7 @@
 // 이 파일 하나만 보면 전부 드러난다. 채널 이름은 shared/channels.js에서 preload와 함께 쓴다.
 
 const { ipcMain } = require('electron');
-const { EDITOR, LIST, SETTINGS, CAPTURE } = require('../../shared/channels');
+const { EDITOR, LIST, SETTINGS, AI, AI_SETTINGS, CAPTURE } = require('../../shared/channels');
 const { settings } = require('./settings-store');
 const { isNoteId } = require('./note-store');
 const windows = require('./windows');
@@ -17,6 +17,7 @@ function registerIpc() {
   ipcMain.on(EDITOR.READY, () => {
     session.sendEditorLoad();
     windows.sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
+    windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
     session.refreshList();
   });
 
@@ -69,6 +70,22 @@ function registerIpc() {
     if (!isNoteId(id)) return { ok: false };
     return session.clearNoteShortcut(id);
   });
+
+  /* -------------------------------------------------------------- AI 대화와 설정 */
+
+  ipcMain.handle(AI.SESSION, () => session.getAiSession());
+  ipcMain.handle(AI.ASK, (_e, payload) => session.askAi(payload));
+  ipcMain.handle(AI.CANCEL, () => session.cancelAi());
+  ipcMain.handle(AI.SELECT_PROVIDER, (_e, provider) => session.selectAiProvider(provider));
+  ipcMain.handle(AI.SET_KEEP_CONTEXT, (_e, payload) => session.setNoteKeepContext(payload || {}));
+  ipcMain.handle(AI.DELETE_MESSAGE, (_e, { noteId, messageId } = {}) => session.deleteAiMessage(noteId, messageId));
+  ipcMain.handle(AI.CLEAR_HISTORY, (_e, noteId) => session.clearAiHistory(noteId));
+  ipcMain.on(AI.OPEN_SETTINGS, () => session.openAiSettings());
+
+  ipcMain.on(AI_SETTINGS.READY, () => session.refreshAiSettingsWindow());
+  ipcMain.on(AI_SETTINGS.CLOSE, () => windows.closeAiSettingsWindow());
+  ipcMain.handle(AI_SETTINGS.SAVE, (_e, nextAi) => session.saveAiSettings(nextAi));
+  ipcMain.handle(AI_SETTINGS.TEST, (_e, payload) => session.testAndRecordAiConnection(payload || {}));
 
   /* -------------------------------------------------------------- 조합 받아내기 */
 

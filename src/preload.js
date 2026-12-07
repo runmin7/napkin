@@ -11,7 +11,7 @@
 // 번들이 shared/channels의 내용을 이 파일 안으로 넣어 주므로, 메인과 같은 상수를 쓰면서도
 // sandbox를 끄지 않아도 된다. electron만 require로 남는다(esbuild --external:electron).
 const { contextBridge, ipcRenderer } = require('electron');
-const { EDITOR, NOTE, LIST, SETTINGS, CAPTURE } = require('../shared/channels');
+const { EDITOR, NOTE, LIST, SETTINGS, AI, AI_SETTINGS, CAPTURE } = require('../shared/channels');
 
 // 파일 읽기·쓰기와 단축키 등록은 전부 메인 프로세스 안에서만 일어난다.
 contextBridge.exposeInMainWorld('api', {
@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
     toggleFavorite: () => ipcRenderer.invoke(EDITOR.TOGGLE_FAVORITE),
     preview: () => ipcRenderer.invoke(EDITOR.PREVIEW),
     onPin: (handler) => ipcRenderer.on(EDITOR.PIN, (_e, on) => handler(on)),
+    onShortcuts: (handler) => ipcRenderer.on(EDITOR.SHORTCUTS, (_e, payload) => handler(payload)),
     openFolder: () => ipcRenderer.send(EDITOR.OPEN_FOLDER),
     onLoad: (handler) => ipcRenderer.on(NOTE.LOAD, (_e, payload) => handler(payload)),
     onSaved: (handler) => ipcRenderer.on(NOTE.SAVED, (_e, payload) => handler(payload)),
@@ -49,6 +50,26 @@ contextBridge.exposeInMainWorld('api', {
     clearNoteShortcut: (id) => ipcRenderer.invoke(SETTINGS.CLEAR_NOTE_SHORTCUT, id),
     close: () => ipcRenderer.send(SETTINGS.CLOSE),
     onData: (handler) => ipcRenderer.on(SETTINGS.DATA, (_e, payload) => handler(payload)),
+  },
+
+  ai: {
+    getSession: () => ipcRenderer.invoke(AI.SESSION),
+    ask: (payload) => ipcRenderer.invoke(AI.ASK, payload),
+    cancel: () => ipcRenderer.invoke(AI.CANCEL),
+    selectProvider: (provider) => ipcRenderer.invoke(AI.SELECT_PROVIDER, provider),
+    setKeepContext: (noteId, keepContext) => ipcRenderer.invoke(AI.SET_KEEP_CONTEXT, { noteId, keepContext }),
+    deleteMessage: (noteId, messageId) => ipcRenderer.invoke(AI.DELETE_MESSAGE, { noteId, messageId }),
+    clearHistory: (noteId) => ipcRenderer.invoke(AI.CLEAR_HISTORY, noteId),
+    openSettings: () => ipcRenderer.send(AI.OPEN_SETTINGS),
+    onConfig: (handler) => ipcRenderer.on(AI.CONFIG, (_e, payload) => handler(payload)),
+  },
+
+  aiSettings: {
+    ready: () => ipcRenderer.send(AI_SETTINGS.READY),
+    save: (ai) => ipcRenderer.invoke(AI_SETTINGS.SAVE, ai),
+    test: (payload) => ipcRenderer.invoke(AI_SETTINGS.TEST, payload),
+    close: () => ipcRenderer.send(AI_SETTINGS.CLOSE),
+    onData: (handler) => ipcRenderer.on(AI_SETTINGS.DATA, (_e, payload) => handler(payload)),
   },
 
   // 키 조합을 받아내는 동안 전역 단축키를 내려놓는다. 목록 패널과 설정 창이 같은 통로를 쓴다.

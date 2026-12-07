@@ -5,6 +5,7 @@
 
 const { settings } = require('./settings-store');
 const { readNotes, noteIdsByRecency } = require('./note-store');
+const { getMessageCount } = require('./ai-store');
 
 let listQuery = '';
 
@@ -12,13 +13,14 @@ function setQuery(query) {
   listQuery = typeof query === 'string' ? query.trim() : '';
 }
 
-// 메모 하나에 설정 쪽 정보를 붙인다. 별이 켜져 있는지, 단축키가 걸려 있는지, 조회 전용인지.
+// 메모 하나에 설정 쪽 정보를 붙인다. 별이 켜져 있는지, 단축키가 걸려 있는지, 조회 전용인지, AI 대화가 몇 건인지.
 function withMeta(note) {
   return {
     ...note,
     favorite: settings.favorites.includes(note.id),
     shortcut: settings.noteShortcuts[note.id] || null,
     viewOnly: settings.viewOnlyNotes.includes(note.id),
+    aiCount: getMessageCount(note.id),
   };
 }
 

@@ -9,11 +9,13 @@
   height: 100%;
 }
 
-/* 편집 영역과 목록 패널이 나란히 놓인다. 패널은 늘 오른쪽에 붙어 있다. */
+/* 편집 영역과 목록 패널이 나란히 놓인다. 패널은 늘 오른쪽에 붙어 있다.
+   AI 플로팅 팝업과 반영 알림 토스트가 이 영역을 기준으로 뜬다. */
 .workspace {
   flex: 1;
   display: flex;
   min-height: 0;
+  position: relative;
 }
 
 .side-list {
@@ -61,9 +63,10 @@
   text-overflow: ellipsis;
 }
 
-/* 패널 안에서는 폭이 좁으므로 목록 항목을 조금 더 촘촘하게 둔다. */
+/* 패널 안에서는 폭이 좁으므로 목록 항목을 조금 더 촘촘하게 두고 행 사이를 옅은 선으로 나눈다. */
 .side-list .row {
-  padding: 7px 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 /* 제목이 길면 두 줄까지 보여 준다. 한 줄로 자르면 어떤 메모인지 알아보기 어렵다. */
@@ -112,10 +115,11 @@
 .statusbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  height: 26px;
+  gap: 6px;
+  padding: 0 12px;
+  height: 30px;
   border-top: 1px solid var(--line-soft);
+  background: var(--paper);
   font-size: 11px;
   color: var(--ink-faint);
   user-select: none;
@@ -125,18 +129,25 @@
   flex: 1;
 }
 
+.statusbar .bar-divider {
+  width: 1px;
+  height: 13px;
+  background: var(--line);
+  margin: 0 2px;
+}
+
 .icon-btn {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 18px;
+  width: 22px;
+  height: 21px;
   padding: 0;
-  border: 0;
-  border-radius: 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   cursor: pointer;
 }
 
@@ -148,7 +159,55 @@
 /* 켜져 있는 상태를 유지하는 버튼(항상 위 고정). 눌린 채로 남아 있음을 색으로 알린다. */
 .icon-btn.on {
   background: var(--accent-soft);
+  border-color: var(--accent);
   color: var(--accent);
+}
+
+/* 왼쪽 하단 AI 대화 · AI 설정 독립 버튼 */
+.ai-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ai-trigger:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ai-trigger.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 본문 반영 완료 토스트 (편집 영역 우측 상단) */
+.editor-toast {
+  position: absolute;
+  top: 12px;
+  right: 356px;
+  z-index: 22;
+  padding: 5px 11px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
 }
 
 /* 상태바의 별. 항상 위 고정 버튼과 달리 배경은 칠하지 않고 색으로만 켜짐을 알린다.

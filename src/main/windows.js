@@ -4,11 +4,11 @@
 // 그것을 담을 창만 다룬다. 창 안에서 벌어진 일(포커스를 잃었다, 닫힌다)을 세션에 알려야
 // 할 때는 부팅할 때 꽂아 준 hooks를 부른다. 그러지 않으면 창과 세션이 서로를 알아야 한다.
 
-const { BrowserWindow, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, nativeImage, screen, shell, dialog } = require('electron');
 const fs = require('fs');
 const { settings, saveSettings } = require('./settings-store');
 const { PRELOAD_PATH, rendererFile, assetFile, docFile } = require('./paths');
-const { EDITOR, SETTINGS } = require('../../shared/channels');
+const { EDITOR, SETTINGS, AI_SETTINGS } = require('../../shared/channels');
 
 // 목록 패널 너비. 목록은 늘 붙어 있으므로 창을 만들 때 더하고, 창 크기를 기록할 때 뺀다.
 // renderer/css/editor.css의 .side-list width와 반드시 같아야 한다. 어긋나면 편집 영역이 밀린다.
@@ -20,6 +20,7 @@ const TITLEBAR_GRIP = 40;
 
 let editorWin = null;
 let settingsWin = null;
+let aiSettingsWin = null;
 let helpWin = null;
 let isQuitting = false;
 let trayAvailable = true;
@@ -204,6 +205,7 @@ function showEditor() {
   if (!alive(editorWin)) createEditor();
   if (editorWin.isMinimized()) editorWin.restore();
   editorWin.show();
+  app.focus({ steal: true });
   editorWin.focus();
 }
 
@@ -226,7 +228,7 @@ function toggleAlwaysOnTop() {
   settings.alwaysOnTop = !settings.alwaysOnTop;
   saveSettings();
 
-  for (const win of [editorWin, settingsWin, helpWin]) {
+  for (const win of [editorWin, settingsWin, aiSettingsWin, helpWin]) {
     if (alive(win)) win.setAlwaysOnTop(settings.alwaysOnTop);
   }
   sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
@@ -276,6 +278,30 @@ function hasSettingsWindow() {
 
 function sendToSettings(payload) {
   if (alive(settingsWin)) settingsWin.webContents.send(SETTINGS.DATA, payload);
+}
+
+function openAiSettingsWindow() {
+  if (alive(aiSettingsWin)) {
+    aiSettingsWin.show();
+    aiSettingsWin.focus();
+    return;
+  }
+  aiSettingsWin = createChildWindow('ai-settings.html', { width: 500, height: 610, title: 'AI 설정' });
+  aiSettingsWin.on('closed', () => {
+    aiSettingsWin = null;
+  });
+}
+
+function closeAiSettingsWindow() {
+  if (alive(aiSettingsWin)) aiSettingsWin.close();
+}
+
+function hasAiSettingsWindow() {
+  return alive(aiSettingsWin);
+}
+
+function sendToAiSettings(payload) {
+  if (alive(aiSettingsWin)) aiSettingsWin.webContents.send(AI_SETTINGS.DATA, payload);
 }
 
 // 사용 설명서는 브라우저에 맡기지 않고 앱 안에서 연다.
@@ -360,5 +386,9 @@ module.exports = {
   closeSettingsWindow,
   hasSettingsWindow,
   sendToSettings,
+  openAiSettingsWindow,
+  closeAiSettingsWindow,
+  hasAiSettingsWindow,
+  sendToAiSettings,
   openDocWindow,
 };

@@ -1,14 +1,14 @@
 {
   "name": "quick-note",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "빠른 메모 - 트레이에 상주하는 자동저장 메모장",
   "main": "main.js",
   "scripts": {
     "start": "npm run bundle && electron .",
-    "build": "npm run bundle && electron-builder --win portable",
+    "build": "npm run bundle && electron-builder --win dir",
     "smoke": "npm run bundle && electron tools/smoke.js",
     "bundle": "npm run bundle:renderer && npm run bundle:preload",
-    "bundle:renderer": "esbuild src/renderer/editor.js src/renderer/settings.js --bundle --format=iife --outdir=renderer/bundle --minify --sourcemap=linked --target=chrome120",
+    "bundle:renderer": "esbuild src/renderer/editor.js src/renderer/settings.js src/renderer/ai-settings.js --bundle --format=iife --outdir=renderer/bundle --minify --sourcemap=linked --target=chrome120",
     "bundle:preload": "esbuild src/preload.js --bundle --format=cjs --platform=node --external:electron --outfile=renderer/bundle/preload.js --minify --sourcemap=linked --target=chrome120"
   },
   "author": "",
@@ -42,14 +42,15 @@
       "빠른메모_개발자문서.html",
       "!renderer/bundle/*.map"
     ],
+    "asarUnpack": [
+      "assets/**/*",
+      "빠른메모_사용설명서.html",
+      "빠른메모_개발자문서.html"
+    ],
     "win": {
-      "target": "portable",
+      "target": "dir",
       "icon": "assets/icon.png"
-    },
-    "portable": {
-      "artifactName": "빠른메모.exe"
-    },
-    "compression": "maximum"
+    }
   },
   "dependencies": {
     "marked": "^18.0.13"

@@ -563,6 +563,32 @@ export function createEditor(parent, options = {}) {
       view.scrollDOM.scrollTop = 0;
     },
 
+    // AI 답변을 현재 메모에 반영할 때 쓴다. setText와 달리 편집 트랜잭션으로 넣어야
+    // Ctrl+Z 한 번으로 수정 전 메모로 되돌아갈 수 있고 onChange 자동저장도 그대로 돈다.
+    replaceAll(text) {
+      const next = typeof text === 'string' ? text : '';
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+        selection: EditorSelection.cursor(next.length),
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+    },
+
+    appendText(text) {
+      const chunk = typeof text === 'string' ? text : '';
+      if (!chunk) return;
+      const current = view.state.doc.toString();
+      const trimmedEnd = current.replace(/\s+$/, '');
+      const insert = trimmedEnd === '' ? chunk : `${trimmedEnd}\n\n${chunk}`;
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert },
+        selection: EditorSelection.cursor(insert.length),
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+    },
+
     focus: () => view.focus(),
     hasFocus: () => view.hasFocus,
     contains: (node) => view.dom.contains(node),

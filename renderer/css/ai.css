@@ -1,0 +1,625 @@
+/* 편집 창 내부 왼쪽 하단에 뜨는 플로팅 AI 대화 팝업.
+   오른쪽 목록 패널(340px)은 가리지 않고 본문 영역 안에서만 크기를 잡는다. */
+
+.ai-popup {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  width: min(440px, calc(100% - 364px));
+  min-width: 276px;
+  height: min(456px, calc(100% - 20px));
+  min-height: 200px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  z-index: 25;
+  overflow: hidden;
+  contain: layout;
+  transition: width 0.15s ease, height 0.15s ease;
+}
+
+.ai-popup.wide {
+  width: calc(100% - 364px);
+  height: calc(100% - 20px);
+}
+
+/* ------------------------------------------------------------ 상단 헤더 */
+
+.ai-pop-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--hover);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.ai-pop-head .spacer {
+  flex: 1;
+}
+
+/* 상단 왼쪽 녹색 AI 아이콘 버튼 — 클릭하면 AI 설정 창이 열린다. */
+.ai-settings-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-settings-pill:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* 대화창 상단 AI 선택기 — 연결 테스트를 마친 항목만 활성화되고 미확인 항목은 비활성화된다. */
+.ai-provider-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}
+
+.ai-switch-btn {
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ai-switch-btn:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.ai-switch-btn.active,
+.ai-switch-btn.active:not(:disabled):hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ai-switch-btn.active:not(:disabled):hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.ai-switch-btn:disabled,
+.ai-switch-btn:disabled:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-faint);
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ai-switch-btn.active:disabled,
+.ai-switch-btn.active:disabled:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  opacity: 0.75;
+}
+
+.ai-context-badge {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.ai-head-btn {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-head-btn:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ai-head-btn.danger:hover,
+.ai-head-btn.danger.confirming {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ai-head-btn.close {
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 6px;
+}
+
+/* ------------------------------------------------------------ 참조 메모 바 */
+
+.ai-snapshot-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.ai-snapshot-info {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-snapshot-info strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ai-snapshot-info em {
+  font-style: normal;
+  color: var(--ink-faint);
+  margin-left: 3px;
+}
+
+.ai-snapshot-info em.stale {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ai-snapshot-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 메모별 대화 맥락 유지 / 미유지(단건 질문) 전환 토글 */
+.ai-context-mode-btn {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-context-mode-btn:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ai-context-mode-btn.on,
+.ai-context-mode-btn.on:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ai-snap-btn {
+  flex: none;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ai-snap-btn:hover,
+.ai-snap-btn.highlight {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ------------------------------------------------------------ 대화 목록 */
+
+.ai-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-empty {
+  margin: auto;
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-faint);
+}
+
+.ai-msg {
+  position: relative;
+  border-radius: 7px;
+  padding: 9px 11px;
+  font-size: 12.8px;
+  line-height: 1.6;
+  border: 1px solid var(--line);
+  word-break: break-word;
+}
+
+.ai-msg.user {
+  align-self: flex-end;
+  width: 88%;
+  background: var(--select);
+  border-color: var(--accent);
+}
+
+.ai-msg.assistant {
+  align-self: flex-start;
+  width: 95%;
+  background: var(--paper);
+}
+
+.ai-msg.pending {
+  align-self: flex-start;
+  width: 95%;
+  background: var(--hover);
+  border-style: dashed;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.ai-msg-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--ink-faint);
+  user-select: none;
+}
+
+.ai-msg-role {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.ai-msg.user .ai-msg-role {
+  color: var(--accent);
+}
+
+.ai-msg-del {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-msg-del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ai-msg-text {
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+/* 답변 안의 마크다운 렌더링 스타일 */
+.ai-md {
+  color: var(--ink);
+  font-size: 12.8px;
+  line-height: 1.65;
+}
+
+.ai-md > *:first-child {
+  margin-top: 0;
+}
+
+.ai-md > *:last-child {
+  margin-bottom: 0;
+}
+
+.ai-md h1,
+.ai-md h2,
+.ai-md h3,
+.ai-md h4 {
+  margin: 0.9em 0 0.4em;
+  line-height: 1.38;
+  font-weight: 700;
+}
+
+.ai-md h1 { font-size: 1.2em; }
+.ai-md h2 { font-size: 1.1em; }
+.ai-md h3,
+.ai-md h4 { font-size: 1.02em; }
+
+.ai-md p {
+  margin: 0 0 0.65em;
+}
+
+.ai-md ul,
+.ai-md ol {
+  margin: 0 0 0.65em;
+  padding-left: 1.4em;
+}
+
+.ai-md li {
+  margin-bottom: 0.2em;
+}
+
+.ai-md code {
+  font-family: 'D2Coding', Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.1em 0.32em;
+  border-radius: 3px;
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.ai-md pre {
+  margin: 0.5em 0 0.7em;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--hover);
+  overflow-x: auto;
+}
+
+.ai-md pre code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.ai-md blockquote {
+  margin: 0.4em 0 0.7em;
+  padding-left: 0.8em;
+  border-left: 3px solid var(--line);
+  color: var(--ink-soft);
+}
+
+.ai-md table {
+  width: 100%;
+  margin: 0.5em 0 0.8em;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ai-md th,
+.ai-md td {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.ai-md thead th {
+  background: var(--hover);
+  font-weight: 700;
+}
+
+.ai-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-soft);
+}
+
+.ai-act-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ai-act-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ai-act-btn.apply {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ai-act-btn.apply:hover {
+  background: var(--accent-soft);
+}
+
+/* ------------------------------------------------------------ 빠른 실패 피드백 카드 */
+
+.ai-error-card {
+  flex: none;
+  margin: 0 10px 8px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+
+.ai-error-msg {
+  color: var(--ink);
+}
+
+.ai-error-detail {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  max-height: 90px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  font-family: 'D2Coding', Consolas, monospace;
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ai-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ai-err-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ai-err-btn:hover {
+  background: var(--hover);
+}
+
+.ai-err-btn.primary {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.ai-err-btn.primary:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  filter: brightness(0.92);
+}
+
+/* ------------------------------------------------------------ 하단 질문 입력창 */
+
+.ai-input-wrap {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.ai-input-wrap textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 112px;
+  resize: none;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.ai-input-wrap textarea:focus {
+  border-color: var(--accent);
+}
+
+.ai-send-btn {
+  flex: none;
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+/* common.css의 button:hover(0,1,1)가 .ai-send-btn(0,1,0)의 배경을 밝은 --hover 색으로
+   덮어쓰지 못하도록 hover에서도 진한 강조 배경과 흰 글자색을 명시한다. */
+.ai-send-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.ai-send-btn.running,
+.ai-send-btn.running:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.ai-send-btn.running:hover {
+  filter: brightness(0.92);
+}

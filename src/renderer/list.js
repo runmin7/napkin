@@ -71,6 +71,13 @@ export function createNotePanel() {
       tag.textContent = '조회';
       meta.appendChild(tag);
     }
+    if (note.aiCount > 0) {
+      const aiTag = document.createElement('span');
+      aiTag.className = 'ai-tag';
+      aiTag.textContent = `💬 ${note.aiCount}`;
+      aiTag.title = `저장된 AI 대화 메시지 ${note.aiCount}개`;
+      meta.appendChild(aiTag);
+    }
 
     const remove = document.createElement('button');
     remove.type = 'button';
