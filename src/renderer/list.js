@@ -79,7 +79,7 @@ export function createNotePanel() {
     remove.title = '이 메모 삭제';
     remove.addEventListener('click', (e) => {
       e.stopPropagation();
-      api.list.remove(note.id);
+      removeNote(note.id);
     });
 
     main.append(title, meta);
@@ -113,7 +113,7 @@ export function createNotePanel() {
     }
     if (e.key === 'Delete') {
       e.preventDefault();
-      if (selectedId) api.list.remove(selectedId);
+      if (selectedId) removeNote(selectedId);
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -124,15 +124,23 @@ export function createNotePanel() {
 
   function render() {
     closeMenu();
-    // 목록을 다시 그리면 포커스가 날아간다. 목록에서 키로 고르던 중이었다면 되돌려 준다.
-    const keepFocus = bodyEl.contains(document.activeElement);
+    // 목록을 다시 그리면 포커스가 날아간다. 행 위에서 키로 고르던 중이었다면 되돌려 준다.
+    // 별이나 삭제 버튼(×)을 눌렀을 때는 행 탐색 중이 아니므로 포커스를 행으로 옮기지 않는다.
+    const activeEl = document.activeElement;
+    const keepFocus = Boolean(activeEl) && bodyEl.contains(activeEl) && activeEl.classList.contains('row');
     // 검색은 메인이 마쳐서 보내 준다. 여기서는 받은 것을 그대로 그린다.
     const { favorites, others, query } = data;
     visible = [...favorites, ...others];
 
-    // 검색이나 삭제로 고른 메모가 사라지면 첫 항목으로 옮긴다.
-    if (!visible.some((n) => n.id === selectedId)) {
-      selectedId = visible.length > 0 ? visible[0].id : null;
+    // 검색창에서 검색어를 입력하는 중에만 첫 항목을 고른다(바로 Enter로 열 수 있게).
+    // 삭제 등으로 선택된 항목이 사라졌을 때는 다른 항목으로 자동 이동하지 않는다.
+    const searching = activeEl === searchEl && query !== '';
+    if (searching) {
+      if (!visible.some((n) => n.id === selectedId)) {
+        selectedId = visible.length > 0 ? visible[0].id : null;
+      }
+    } else if (selectedId !== null && selectedId !== currentId && !visible.some((n) => n.id === selectedId)) {
+      selectedId = null;
     }
 
     bodyEl.textContent = '';
@@ -176,6 +184,13 @@ export function createNotePanel() {
     const row = rowOf(id);
     if (row) row.focus();
     api.list.open(id);
+  }
+
+  async function removeNote(id) {
+    const removed = await api.list.remove(id);
+    if (!removed) return;
+    // 메모를 지운 뒤에는 목록의 어떤 항목도 선택된 것처럼 보이지 않게 한다.
+    select(null);
   }
 
   // moveFocus는 목록 안에서 키로 옮겨 다닐 때만 켠다.
@@ -231,7 +246,7 @@ export function createNotePanel() {
     add(note.shortcut ? '단축키 변경' : '단축키 지정', () => assignShortcut(note));
     if (note.shortcut) add('단축키 해제', () => api.list.setShortcut(note.id, null));
     separator();
-    add('삭제', () => api.list.remove(note.id), 'danger');
+    add('삭제', () => removeNote(note.id), 'danger');
 
     menuEl.style.visibility = 'hidden';
     document.body.appendChild(menuEl);
@@ -302,7 +317,16 @@ export function createNotePanel() {
 
     setCurrent(id) {
       currentId = id;
-      selectedId = id || selectedId;
+      selectedId = id;
+      render();
+    },
+
+    // 아직 이름이 없던 새 메모가 처음 저장되어 id를 얻었을 때 목록의 현재/선택 표시를 맞춘다.
+    // 이미 id가 있는 메모의 재저장에서는 목록 탐색 중이던 선택을 덮어쓰지 않는다.
+    syncNewCurrent(id) {
+      if (currentId !== null || !id) return;
+      currentId = id;
+      selectedId = id;
       render();
     },
   };

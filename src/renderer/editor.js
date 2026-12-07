@@ -122,12 +122,14 @@ api.editor.onLoad((payload) => {
   // 다시 정하므로, 다른 메모로 갔다 오면 그 메모의 표시대로 되돌아온다.
   setReading(Boolean(payload.html), payload.html);
 
-  panel.setCurrent(payload.id);
-  setStatus(payload.id ? '' : '새 메모');
-
   // 목록에서 고른 경우에는 포커스를 가져오지 않는다. 목록에 머물러 있어야
   // 이어서 다른 메모를 훑거나 Delete로 지울 수 있다.
-  if (!panel.containsFocus()) focusEditor();
+  // 단, 새 메모로 넘어간 경우(id === null)는 바로 입력할 수 있게 편집기로 옮긴다.
+  const keepPanelFocus = Boolean(payload.id) && panel.containsFocus();
+  if (!keepPanelFocus) focusEditor();
+
+  panel.setCurrent(payload.id);
+  setStatus(payload.id ? '' : '새 메모');
 });
 
 api.editor.onMeta(applyMeta);
@@ -135,6 +137,7 @@ api.editor.onMeta(applyMeta);
 api.editor.onSaved((payload) => {
   const at = new Date(payload.at);
   setStatus(`저장됨 ${at.toLocaleTimeString('ko-KR')}`);
+  if (payload && payload.id) panel.syncNewCurrent(payload.id);
 });
 
 // 이 앱이 사용자와 맺은 약속은 "저장은 알아서 된다"이다. 그 약속이 깨지는 순간이
@@ -184,8 +187,8 @@ const PREVIEW_MESSAGE = {
 };
 
 // 편집 화면은 마크다운 기호를 글자 그대로 둔다. 표가 격자로 보이거나 제목이 실제 크기로
-// 보이는 모습은 이 버튼으로 같은 자리에서 바꿔 본다. 한 번 더 누르면 편집으로 돌아온다.
-previewBtn.addEventListener('click', async () => {
+// 보이는 모습은 이 버튼(또는 Ctrl+E)으로 같은 자리에서 바꿔 본다. 한 번 더 누르면 편집으로 돌아온다.
+async function togglePreview() {
   if (reading) {
     setReading(false);
     editor.focus();
@@ -200,7 +203,9 @@ previewBtn.addEventListener('click', async () => {
   }
   setReading(true, result.html);
   readerEl.focus();
-});
+}
+
+previewBtn.addEventListener('click', togglePreview);
 
 /* ---------------------------------------------------------------- 창 안의 키 */
 
@@ -244,6 +249,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'PageDown') api.editor.navigate('down', panel.visibleIds());
   // 한글 입력 상태에서는 e.key가 'ㅜ'로 들어오므로 물리 키 위치를 본다.
   else if (e.code === 'KeyN') api.editor.newNote();
+  // 편집과 보기를 오간다. 상태바의 미리보기 버튼을 누른 것과 같다.
+  else if (e.code === 'KeyE') togglePreview();
   else return;
 
   e.preventDefault();
