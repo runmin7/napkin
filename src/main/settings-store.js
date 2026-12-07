@@ -4,7 +4,7 @@
 // 메모별 단축키, 마지막으로 보던 메모, 창 위치와 크기.
 
 const fs = require('fs');
-const { SETTINGS_PATH, BACKUP_PATH, listNoteFiles } = require('./paths');
+const { getSettingsPath, getBackupPath, listNoteFiles } = require('./paths');
 const { writeAtomic } = require('./atomic-write');
 
 const AI_PROVIDERS = ['gemini', 'claude', 'agy'];
@@ -58,8 +58,9 @@ function readSettingsFile(target) {
 
 // 본 파일도 백업도 못 읽은 경우. 깨진 파일을 옆에 남겨 두면 나중에 열어볼 수 있다.
 function keepCorruptSettings() {
+  const settingsPath = getSettingsPath();
   try {
-    fs.renameSync(SETTINGS_PATH, `${SETTINGS_PATH}.corrupt`);
+    fs.renameSync(settingsPath, `${settingsPath}.corrupt`);
   } catch {
     /* 옮기지 못해도 아래에서 새 설정으로 덮어쓴다 */
   }
@@ -120,40 +121,54 @@ function normalizeAiSettings(raw) {
 }
 
 // 설정을 통째로 잃었으면 true를 돌려준다. 부른 쪽이 그 사실을 사용자에게 알린다.
-function loadSettings() {
-  const hadFile = fs.existsSync(SETTINGS_PATH);
-  let loaded = readSettingsFile(SETTINGS_PATH);
+function loadSettings({ preserveEnvOnEmpty = false } = {}) {
+  const settingsPath = getSettingsPath();
+  const backupPath = getBackupPath();
+  const hadFile = fs.existsSync(settingsPath);
+  let loaded = readSettingsFile(settingsPath);
   let recovered = false;
   let lost = false;
 
   // 설정 파일이 깨졌다면(종료 도중 전원이 끊긴 경우 등) 직전 백업에서 되살린다.
   // 여기서 그냥 기본값으로 넘어가면 즐겨찾기와 메모별 단축키가 조용히 사라진다.
   if (!loaded && hadFile) {
-    loaded = readSettingsFile(BACKUP_PATH);
+    loaded = readSettingsFile(backupPath);
     recovered = loaded !== null;
     if (recovered) console.warn('설정이 손상되어 백업에서 복구했습니다.');
     else lost = keepCorruptSettings();
   }
 
+  // 아직 settings.json이 없는 새 저장소 폴더로 전환한 경우에는 기존 창 위치·단축키·AI 연결 설정을 이어받는다.
+  const fallbackBase =
+    !loaded && !hadFile && preserveEnvOnEmpty
+      ? {
+          ...DEFAULT_SETTINGS,
+          shortcuts: { ...settings.shortcuts },
+          windowBounds: settings.windowBounds,
+          alwaysOnTop: settings.alwaysOnTop,
+          ai: JSON.parse(JSON.stringify(settings.ai)),
+        }
+      : DEFAULT_SETTINGS;
+
   Object.assign(settings, {
-    ...DEFAULT_SETTINGS,
+    ...fallbackBase,
     ...(loaded || {}),
-    shortcuts: knownShortcuts(loaded),
+    shortcuts: loaded ? knownShortcuts(loaded) : fallbackBase.shortcuts,
     favorites: loaded && Array.isArray(loaded.favorites) ? loaded.favorites : [],
     viewOnlyNotes: loaded && Array.isArray(loaded.viewOnlyNotes) ? loaded.viewOnlyNotes : [],
     keepContextAiNotes: loaded && Array.isArray(loaded.keepContextAiNotes) ? loaded.keepContextAiNotes : [],
     noteShortcuts:
       loaded && loaded.noteShortcuts && typeof loaded.noteShortcuts === 'object' ? loaded.noteShortcuts : {},
-    ai: normalizeAiSettings(loaded && loaded.ai),
+    ai: loaded ? normalizeAiSettings(loaded.ai) : fallbackBase.ai,
   });
   pruneMissing();
 
   // 깨진 파일을 그대로 두면 켤 때마다 복구를 거치게 된다. 지금 바로 성한 내용으로 되돌린다.
-  if (recovered || lost) saveSettings();
+  if (recovered || lost || (!hadFile && preserveEnvOnEmpty)) saveSettings();
 
   // 이번에 온전하게 읽어낸 설정을 백업해 둔다. 다음 번 손상 때 돌아올 지점이 된다.
   try {
-    fs.writeFileSync(BACKUP_PATH, JSON.stringify(settings, null, 2), 'utf8');
+    fs.writeFileSync(backupPath, JSON.stringify(settings, null, 2), 'utf8');
   } catch {
     /* 백업 실패가 실행을 막을 이유는 없다 */
   }
@@ -162,7 +177,7 @@ function loadSettings() {
 }
 
 function saveSettings() {
-  writeAtomic(SETTINGS_PATH, JSON.stringify(settings, null, 2), '설정 저장 실패');
+  writeAtomic(getSettingsPath(), JSON.stringify(settings, null, 2), '설정 저장 실패');
 }
 
 // 탐색기에서 파일을 직접 지웠거나 동기화가 어긋난 경우, 실제로 없는 메모를 가리키는 항목을 걷어낸다.

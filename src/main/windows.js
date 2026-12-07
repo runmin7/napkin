@@ -8,7 +8,7 @@ const { app, BrowserWindow, nativeImage, screen, shell, dialog } = require('elec
 const fs = require('fs');
 const { settings, saveSettings } = require('./settings-store');
 const { PRELOAD_PATH, rendererFile, assetFile, docFile } = require('./paths');
-const { EDITOR, SETTINGS, AI_SETTINGS } = require('../../shared/channels');
+const { EDITOR, SETTINGS, AI_SETTINGS, STORAGE } = require('../../shared/channels');
 
 // 목록 패널 너비. 목록은 늘 붙어 있으므로 창을 만들 때 더하고, 창 크기를 기록할 때 뺀다.
 // renderer/css/editor.css의 .side-list width와 반드시 같아야 한다. 어긋나면 편집 영역이 밀린다.
@@ -21,6 +21,7 @@ const TITLEBAR_GRIP = 40;
 let editorWin = null;
 let settingsWin = null;
 let aiSettingsWin = null;
+let storageWin = null;
 let helpWin = null;
 let isQuitting = false;
 let trayAvailable = true;
@@ -228,7 +229,7 @@ function toggleAlwaysOnTop() {
   settings.alwaysOnTop = !settings.alwaysOnTop;
   saveSettings();
 
-  for (const win of [editorWin, settingsWin, aiSettingsWin, helpWin]) {
+  for (const win of [editorWin, settingsWin, aiSettingsWin, storageWin, helpWin]) {
     if (alive(win)) win.setAlwaysOnTop(settings.alwaysOnTop);
   }
   sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
@@ -302,6 +303,34 @@ function hasAiSettingsWindow() {
 
 function sendToAiSettings(payload) {
   if (alive(aiSettingsWin)) aiSettingsWin.webContents.send(AI_SETTINGS.DATA, payload);
+}
+
+function storageWindow() {
+  return alive(storageWin) ? storageWin : null;
+}
+
+function openStorageWindow() {
+  if (alive(storageWin)) {
+    storageWin.show();
+    storageWin.focus();
+    return;
+  }
+  storageWin = createChildWindow('storage.html', { width: 520, height: 550, title: '저장 위치 설정' });
+  storageWin.on('closed', () => {
+    storageWin = null;
+  });
+}
+
+function closeStorageWindow() {
+  if (alive(storageWin)) storageWin.close();
+}
+
+function hasStorageWindow() {
+  return alive(storageWin);
+}
+
+function sendToStorage(payload) {
+  if (alive(storageWin)) storageWin.webContents.send(STORAGE.DATA, payload);
 }
 
 // 사용 설명서는 브라우저에 맡기지 않고 앱 안에서 연다.
@@ -390,5 +419,10 @@ module.exports = {
   closeAiSettingsWindow,
   hasAiSettingsWindow,
   sendToAiSettings,
+  storageWindow,
+  openStorageWindow,
+  closeStorageWindow,
+  hasStorageWindow,
+  sendToStorage,
   openDocWindow,
 };

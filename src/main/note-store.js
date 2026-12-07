@@ -4,7 +4,7 @@
 // 설정이나 편집 세션이 들고 있고, 이 파일은 파일 이름·내용·수정시각까지만 본다.
 
 const fs = require('fs');
-const { NOTES_DIR, listNoteFiles } = require('./paths');
+const { getNotesDir, listNoteFiles } = require('./paths');
 const { writeAtomic } = require('./atomic-write');
 const path = require('path');
 
@@ -17,7 +17,7 @@ function isNoteId(id) {
 }
 
 function notePath(id) {
-  return path.join(NOTES_DIR, id);
+  return path.join(getNotesDir(), id);
 }
 
 function noteExists(id) {
@@ -109,6 +109,10 @@ function noteIdsByRecency() {
     .map((n) => n.id);
 }
 
+function clearNoteCache() {
+  noteCache.clear();
+}
+
 module.exports = {
   isNoteId,
   notePath,
@@ -119,4 +123,5 @@ module.exports = {
   titleOf,
   readNotes,
   noteIdsByRecency,
+  clearNoteCache,
 };

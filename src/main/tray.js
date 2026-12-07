@@ -16,6 +16,7 @@ function createTray() {
   const menu = Menu.buildFromTemplate([
     { label: '새 메모', click: session.newNote },
     { type: 'separator' },
+    { label: '저장 위치 설정', click: session.openStorage },
     { label: '단축키 설정', click: session.openSettings },
     { label: 'AI 설정', click: session.openAiSettings },
     { label: '사용법', click: () => windows.openDocWindow('빠른메모_사용설명서.html', '빠른 메모 사용법') },

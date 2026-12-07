@@ -18,7 +18,7 @@
 //   ipc            화면에서 오는 요청의 배선
 
 const { app, dialog } = require('electron');
-const { ensureDirs, sweepTempNotes, SETTINGS_PATH } = require('./src/main/paths');
+const { loadStorageConfig, ensureDirs, sweepTempNotes, getSettingsPath } = require('./src/main/paths');
 const { loadSettings } = require('./src/main/settings-store');
 const { pruneOrphanChats } = require('./src/main/ai-store');
 const { cancelActiveRun } = require('./src/main/ai-runner');
@@ -56,6 +56,7 @@ if (!gotLock) {
   app.on('second-instance', () => windows.showEditor());
 
   app.whenReady().then(() => {
+    loadStorageConfig();
     ensureDirs();
     sweepTempNotes();
     const settingsLost = loadSettings();
@@ -71,7 +72,7 @@ if (!gotLock) {
         type: 'warning',
         title: '설정이 초기화되었습니다',
         message: '설정 파일을 읽지 못해 기본값으로 시작합니다.',
-        detail: `즐겨찾기와 메모별 단축키가 초기화되었습니다. 메모 자체는 그대로 있습니다.\n\n읽지 못한 파일은 아래에 남겨 두었습니다.\n${SETTINGS_PATH}.corrupt`,
+        detail: `즐겨찾기와 메모별 단축키가 초기화되었습니다. 메모 자체는 그대로 있습니다.\n\n읽지 못한 파일은 아래에 남겨 두었습니다.\n${getSettingsPath()}.corrupt`,
       });
     }
 

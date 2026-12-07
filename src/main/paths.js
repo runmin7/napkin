@@ -1,28 +1,141 @@
 // 앱이 건드리는 모든 경로가 여기서 나온다.
 //
-// 메모와 설정이 놓이는 자리, 그리고 앱 자신이 들고 다니는 파일(preload·화면·아이콘·문서)의
-// 자리를 함께 둔다. 경로를 각자 계산하면 폴더 구조를 바꿀 때마다 흩어진 곳을 전부 찾아야 한다.
+// 어디를 저장소로 쓸지(로컬 기본/변경 경로 vs 원노트·클라우드 지정 경로)를 담은
+// storage-config.json 자체와 AI 임시 실행 폴더(ai-workdir)는 늘 로컬 AppData에 고정해 두고,
+// 실제 메모(notes)·AI 대화(ai-chats)·설정(settings.json)은 선택된 저장소 폴더를 동적으로 가리킨다.
 
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { writeAtomic } = require('./atomic-write');
 
-/* ---------------------------------------------------------------- 사용자 파일 */
+/* ---------------------------------------------------------------- 고정 로컬 경로 */
 
-const APP_DIR = path.join(app.getPath('appData'), '빠른메모');
-const NOTES_DIR = path.join(APP_DIR, 'notes');
-const AI_CHATS_DIR = path.join(APP_DIR, 'ai-chats');
-const AI_WORKDIR = path.join(APP_DIR, 'ai-workdir');
-const SETTINGS_PATH = path.join(APP_DIR, 'settings.json');
-const BACKUP_PATH = path.join(APP_DIR, 'settings.backup.json');
+const LOCAL_DEFAULT_DIR = path.join(app.getPath('appData'), '빠른메모');
+const STORAGE_CONFIG_PATH = path.join(LOCAL_DEFAULT_DIR, 'storage-config.json');
+// CLI 에이전트가 도는 빈 격리 작업 폴더는 클라우드 동기화와 부딪히지 않게 늘 로컬에 둔다.
+const AI_WORKDIR = path.join(LOCAL_DEFAULT_DIR, 'ai-workdir');
+
+const DEFAULT_STORAGE_CONFIG = {
+  // 'local' | 'onenote'
+  mode: 'local',
+  // 비워 두면 LOCAL_DEFAULT_DIR을 쓰고, 직접 적으면 그 로컬 경로를 쓴다.
+  localPath: '',
+  // 원노트(OneDrive 등) 모드에서 쓸 지정 경로.
+  onenotePath: '',
+};
+
+const storageConfig = { ...DEFAULT_STORAGE_CONFIG };
+
+// 사용자가 실수로 상위 데이터 폴더가 아니라 그 안의 notes 하위 폴더를 골랐다면 한 단계 위로 바로잡는다.
+function normalizeStorageDir(rawPath) {
+  if (typeof rawPath !== 'string') return '';
+  let cleaned = rawPath.trim().replace(/^"(.*)"$/, '$1').replace(/[\\/]+$/, '');
+  if (!cleaned) return '';
+
+  if (path.basename(cleaned).toLowerCase() === 'notes') {
+    const parent = path.dirname(cleaned);
+    const hasChildNotes = fs.existsSync(path.join(cleaned, 'notes'));
+    const parentLooksLikeRoot =
+      fs.existsSync(path.join(parent, 'settings.json')) || fs.existsSync(path.join(parent, 'ai-chats'));
+    if (!hasChildNotes && parentLooksLikeRoot) {
+      cleaned = parent;
+    }
+  }
+  return cleaned;
+}
+
+function loadStorageConfig() {
+  fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
+  try {
+    if (fs.existsSync(STORAGE_CONFIG_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(STORAGE_CONFIG_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        const mode = parsed.mode === 'onenote' ? 'onenote' : 'local';
+        const localPath = normalizeStorageDir(parsed.localPath);
+        const onenotePath = normalizeStorageDir(parsed.onenotePath);
+        Object.assign(storageConfig, {
+          mode: mode === 'onenote' && !onenotePath ? 'local' : mode,
+          localPath,
+          onenotePath,
+        });
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('저장 위치 설정을 읽지 못해 기본 로컬 경로로 시작합니다:', err.message);
+  }
+  Object.assign(storageConfig, DEFAULT_STORAGE_CONFIG);
+}
+
+function saveStorageConfig(next) {
+  const mode = next && next.mode === 'onenote' ? 'onenote' : 'local';
+  const localPath = normalizeStorageDir(next && next.localPath);
+  const onenotePath = normalizeStorageDir(next && next.onenotePath);
+
+  Object.assign(storageConfig, {
+    mode: mode === 'onenote' && !onenotePath ? 'local' : mode,
+    localPath,
+    onenotePath,
+  });
+
+  fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
+  return writeAtomic(STORAGE_CONFIG_PATH, JSON.stringify(storageConfig, null, 2), '저장 위치 설정 저장 실패');
+}
+
+function getStorageConfig() {
+  return {
+    ...storageConfig,
+    defaultLocalPath: LOCAL_DEFAULT_DIR,
+    effectiveLocalPath: storageConfig.localPath || LOCAL_DEFAULT_DIR,
+    activeDir: getDataDir(),
+  };
+}
+
+/* ---------------------------------------------------------------- 동적 데이터 경로 */
+
+function getDataDir() {
+  if (storageConfig.mode === 'onenote' && storageConfig.onenotePath) {
+    return storageConfig.onenotePath;
+  }
+  return storageConfig.localPath || LOCAL_DEFAULT_DIR;
+}
+
+function getNotesDir() {
+  return path.join(getDataDir(), 'notes');
+}
+
+function getAiChatsDir() {
+  return path.join(getDataDir(), 'ai-chats');
+}
+
+function getSettingsPath() {
+  return path.join(getDataDir(), 'settings.json');
+}
+
+function getBackupPath() {
+  return path.join(getDataDir(), 'settings.backup.json');
+}
+
+function inspectStorageDir(targetDir) {
+  const normalized = normalizeStorageDir(targetDir);
+  if (!normalized) return { exists: false, noteCount: 0, normalized: '' };
+  try {
+    const notesDir = path.join(normalized, 'notes');
+    if (!fs.existsSync(normalized)) return { exists: false, noteCount: 0, normalized };
+    const noteCount = fs.existsSync(notesDir)
+      ? fs.readdirSync(notesDir).filter((f) => f.endsWith('.txt')).length
+      : 0;
+    return { exists: true, noteCount, normalized };
+  } catch {
+    return { exists: false, noteCount: 0, normalized };
+  }
+}
 
 /* ---------------------------------------------------------------- 앱 자신의 파일 */
 
 // 이 파일은 src/main/ 안에 있다. 앱 뿌리는 두 단계 위다.
 const ROOT_DIR = path.join(__dirname, '..', '..');
-
-// preload도 번들 산출물이다. 소스는 src/preload.js에 있다.
-// sandbox 안의 preload는 다른 파일을 require할 수 없어서 번들을 거쳐야 한다(src/preload.js 머리말 참고).
 const PRELOAD_PATH = path.join(ROOT_DIR, 'renderer', 'bundle', 'preload.js');
 
 function unpackedOrRoot(...segments) {
@@ -43,15 +156,15 @@ function docFile(name) {
   return unpackedOrRoot(name);
 }
 
-/* ---------------------------------------------------------------- 메모 폴더 */
+/* ---------------------------------------------------------------- 폴더 준비와 정리 */
 
 function ensureDirs() {
-  fs.mkdirSync(NOTES_DIR, { recursive: true });
-  fs.mkdirSync(AI_CHATS_DIR, { recursive: true });
+  fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
+  fs.mkdirSync(getNotesDir(), { recursive: true });
+  fs.mkdirSync(getAiChatsDir(), { recursive: true });
   fs.mkdirSync(AI_WORKDIR, { recursive: true });
 
-  // Gemini CLI가 격리 폴더에서 실행될 때 열려 있는 IDE(IntelliJ/VS Code) 워크스페이스와
-  // 경로를 대조하며 Directory mismatch 에러를 내거나 디렉터리 트리를 훑지 않도록 막아 둔다.
+  // Gemini CLI가 격리 폴더에서 실행될 때 IDE 워크스페이스 불일치 에러를 내지 않도록 막아 둔다.
   try {
     const geminiDir = path.join(AI_WORKDIR, '.gemini');
     const geminiSettings = path.join(geminiDir, 'settings.json');
@@ -68,20 +181,14 @@ function ensureDirs() {
   }
 }
 
-// 메모 폴더의 .txt 목록. 폴더를 읽지 못하면 빈 배열이 아니라 null을 돌려준다.
-//
-// 둘을 구분해야 하는 이유는 설정 정리(pruneMissing)에 있다. 읽지 못한 것을 "메모가 하나도
-// 없다"로 받아들이면 즐겨찾기와 메모별 단축키를 통째로 지워 버린다.
 function listNoteFiles() {
   try {
-    return fs.readdirSync(NOTES_DIR).filter((f) => f.endsWith('.txt'));
+    return fs.readdirSync(getNotesDir()).filter((f) => f.endsWith('.txt'));
   } catch {
     return null;
   }
 }
 
-// 저장 도중에 멈춘 임시 파일이 남아 있을 수 있다. 목록에는 나오지 않지만 쌓이기만 하므로
-// 켤 때 한 번 걷어낸다. 지우지 못해도 다음 저장이 같은 이름을 덮어쓴다.
 function sweepDirTemps(dir, suffix) {
   let leftovers;
   try {
@@ -98,21 +205,26 @@ function sweepDirTemps(dir, suffix) {
   }
 }
 
-// 저장 도중에 멈춘 임시 파일이 남아 있을 수 있다. 목록에는 나오지 않지만 쌓이기만 하므로
-// 켤 때 한 번 걷어낸다. 지우지 못해도 다음 저장이 같은 이름을 덮어쓴다.
 function sweepTempNotes() {
-  sweepDirTemps(NOTES_DIR, '.txt.tmp');
-  sweepDirTemps(AI_CHATS_DIR, '.json.tmp');
+  sweepDirTemps(getNotesDir(), '.txt.tmp');
+  sweepDirTemps(getAiChatsDir(), '.json.tmp');
 }
 
 module.exports = {
-  APP_DIR,
-  NOTES_DIR,
-  AI_CHATS_DIR,
+  LOCAL_DEFAULT_DIR,
+  STORAGE_CONFIG_PATH,
   AI_WORKDIR,
-  SETTINGS_PATH,
-  BACKUP_PATH,
   PRELOAD_PATH,
+  normalizeStorageDir,
+  loadStorageConfig,
+  saveStorageConfig,
+  getStorageConfig,
+  inspectStorageDir,
+  getDataDir,
+  getNotesDir,
+  getAiChatsDir,
+  getSettingsPath,
+  getBackupPath,
   rendererFile,
   assetFile,
   docFile,

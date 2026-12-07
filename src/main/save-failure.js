@@ -5,7 +5,7 @@
 // 그래도 계속 실패하면 한 번은 창을 띄워 확실히 알린다.
 
 const { dialog } = require('electron');
-const { NOTES_DIR } = require('./paths');
+const { getNotesDir } = require('./paths');
 const windows = require('./windows');
 const { NOTE } = require('../../shared/channels');
 
@@ -24,7 +24,7 @@ function report(message) {
     type: 'error',
     title: '메모를 저장하지 못했습니다',
     message: '메모가 저장되지 않고 있습니다.',
-    detail: `${message}\n\n지금까지 쓴 내용은 창에 그대로 남아 있습니다. 다른 곳에 옮겨 두고 저장 폴더를 확인해 주세요.\n다른 메모로 넘어가거나 앱을 끄려고 하면 한 번 더 붙잡아 알려 드립니다.\n\n${NOTES_DIR}`,
+    detail: `${message}\n\n지금까지 쓴 내용은 창에 그대로 남아 있습니다. 다른 곳에 옮겨 두고 저장 폴더를 확인해 주세요.\n다른 메모로 넘어가거나 앱을 끄려고 하면 한 번 더 붙잡아 알려 드립니다.\n\n${getNotesDir()}`,
   });
 }
 

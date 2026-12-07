@@ -11,7 +11,7 @@
 // 번들이 shared/channels의 내용을 이 파일 안으로 넣어 주므로, 메인과 같은 상수를 쓰면서도
 // sandbox를 끄지 않아도 된다. electron만 require로 남는다(esbuild --external:electron).
 const { contextBridge, ipcRenderer } = require('electron');
-const { EDITOR, NOTE, LIST, SETTINGS, AI, AI_SETTINGS, CAPTURE } = require('../shared/channels');
+const { EDITOR, NOTE, LIST, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../shared/channels');
 
 // 파일 읽기·쓰기와 단축키 등록은 전부 메인 프로세스 안에서만 일어난다.
 contextBridge.exposeInMainWorld('api', {
@@ -27,7 +27,9 @@ contextBridge.exposeInMainWorld('api', {
     preview: () => ipcRenderer.invoke(EDITOR.PREVIEW),
     onPin: (handler) => ipcRenderer.on(EDITOR.PIN, (_e, on) => handler(on)),
     onShortcuts: (handler) => ipcRenderer.on(EDITOR.SHORTCUTS, (_e, payload) => handler(payload)),
+    onStorage: (handler) => ipcRenderer.on(EDITOR.STORAGE, (_e, payload) => handler(payload)),
     openFolder: () => ipcRenderer.send(EDITOR.OPEN_FOLDER),
+    openStorage: () => ipcRenderer.send(EDITOR.OPEN_STORAGE),
     onLoad: (handler) => ipcRenderer.on(NOTE.LOAD, (_e, payload) => handler(payload)),
     onSaved: (handler) => ipcRenderer.on(NOTE.SAVED, (_e, payload) => handler(payload)),
     onSaveFailed: (handler) => ipcRenderer.on(NOTE.SAVE_FAILED, (_e, payload) => handler(payload)),
@@ -70,6 +72,15 @@ contextBridge.exposeInMainWorld('api', {
     test: (payload) => ipcRenderer.invoke(AI_SETTINGS.TEST, payload),
     close: () => ipcRenderer.send(AI_SETTINGS.CLOSE),
     onData: (handler) => ipcRenderer.on(AI_SETTINGS.DATA, (_e, payload) => handler(payload)),
+  },
+
+  storage: {
+    ready: () => ipcRenderer.send(STORAGE.READY),
+    pickDir: (initialPath) => ipcRenderer.invoke(STORAGE.PICK_DIR, initialPath),
+    inspect: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT, targetPath),
+    save: (config) => ipcRenderer.invoke(STORAGE.SAVE, config),
+    close: () => ipcRenderer.send(STORAGE.CLOSE),
+    onData: (handler) => ipcRenderer.on(STORAGE.DATA, (_e, payload) => handler(payload)),
   },
 
   // 키 조합을 받아내는 동안 전역 단축키를 내려놓는다. 목록 패널과 설정 창이 같은 통로를 쓴다.

@@ -4,7 +4,7 @@
 // 이 파일 하나만 보면 전부 드러난다. 채널 이름은 shared/channels.js에서 preload와 함께 쓴다.
 
 const { ipcMain } = require('electron');
-const { EDITOR, LIST, SETTINGS, AI, AI_SETTINGS, CAPTURE } = require('../../shared/channels');
+const { EDITOR, LIST, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../../shared/channels');
 const { settings } = require('./settings-store');
 const { isNoteId } = require('./note-store');
 const windows = require('./windows');
@@ -18,6 +18,7 @@ function registerIpc() {
     session.sendEditorLoad();
     windows.sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
     windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
+    windows.sendToEditor(EDITOR.STORAGE, session.storageSummary());
     session.refreshList();
   });
 
@@ -41,6 +42,7 @@ function registerIpc() {
   ipcMain.on(EDITOR.NEW, () => session.newNote());
   ipcMain.on(EDITOR.TOGGLE_PIN, () => windows.toggleAlwaysOnTop());
   ipcMain.on(EDITOR.OPEN_FOLDER, () => session.openNotesFolder());
+  ipcMain.on(EDITOR.OPEN_STORAGE, () => session.openStorage());
 
   ipcMain.handle(EDITOR.PREVIEW, () => session.renderCurrent());
   ipcMain.handle(EDITOR.TOGGLE_FAVORITE, () => session.toggleCurrentFavorite());
@@ -86,6 +88,14 @@ function registerIpc() {
   ipcMain.on(AI_SETTINGS.CLOSE, () => windows.closeAiSettingsWindow());
   ipcMain.handle(AI_SETTINGS.SAVE, (_e, nextAi) => session.saveAiSettings(nextAi));
   ipcMain.handle(AI_SETTINGS.TEST, (_e, payload) => session.testAndRecordAiConnection(payload || {}));
+
+  /* -------------------------------------------------------------- 저장 위치 설정 */
+
+  ipcMain.on(STORAGE.READY, () => session.refreshStorageWindow());
+  ipcMain.on(STORAGE.CLOSE, () => windows.closeStorageWindow());
+  ipcMain.handle(STORAGE.PICK_DIR, (_e, initialPath) => session.pickStorageDirectory(initialPath));
+  ipcMain.handle(STORAGE.INSPECT, (_e, targetPath) => session.inspectStoragePath(targetPath));
+  ipcMain.handle(STORAGE.SAVE, (_e, next) => session.saveAndSwitchStorage(next));
 
   /* -------------------------------------------------------------- 조합 받아내기 */
 

@@ -180,12 +180,21 @@ api.editor.onSaveFailed((payload) => {
 });
 
 const pinBtn = document.getElementById('pin');
+const storageBtn = document.getElementById('storage-btn');
 const aiTriggerBtn = document.getElementById('ai-btn');
 let appShortcuts = { toggleAi: 'Ctrl+J' };
 
 api.editor.onPin((on) => {
   pinBtn.classList.toggle('on', on);
   pinBtn.title = on ? '항상 위 고정 해제' : '항상 위에 고정';
+});
+
+api.editor.onStorage((summary) => {
+  if (!summary || !storageBtn) return;
+  const isOnenote = summary.mode === 'onenote';
+  storageBtn.textContent = summary.label || (isOnenote ? '원노트' : '로컬');
+  storageBtn.classList.toggle('onenote', isOnenote);
+  storageBtn.title = `저장 위치 설정 열기 (현재: ${storageBtn.textContent} — ${summary.activeDir || ''})`;
 });
 
 api.editor.onShortcuts((next) => {
@@ -217,6 +226,10 @@ document.getElementById('open-folder').addEventListener('click', () => {
   api.editor.openFolder();
   // 폴더 창으로 포커스가 넘어가므로 입력이 이어지도록 커서를 돌려 놓는다.
   focusEditor();
+});
+
+storageBtn.addEventListener('click', () => {
+  api.editor.openStorage();
 });
 
 // 미리볼 수 없는 이유마다 다른 말을 한다. 글자는 있는데 링크 참조 정의처럼 화면에 아무것도

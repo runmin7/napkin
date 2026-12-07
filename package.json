@@ -8,7 +8,7 @@
     "build": "npm run bundle && electron-builder --win dir",
     "smoke": "npm run bundle && electron tools/smoke.js",
     "bundle": "npm run bundle:renderer && npm run bundle:preload",
-    "bundle:renderer": "esbuild src/renderer/editor.js src/renderer/settings.js src/renderer/ai-settings.js --bundle --format=iife --outdir=renderer/bundle --minify --sourcemap=linked --target=chrome120",
+    "bundle:renderer": "esbuild src/renderer/editor.js src/renderer/settings.js src/renderer/ai-settings.js src/renderer/storage.js --bundle --format=iife --outdir=renderer/bundle --minify --sourcemap=linked --target=chrome120",
     "bundle:preload": "esbuild src/preload.js --bundle --format=cjs --platform=node --external:electron --outfile=renderer/bundle/preload.js --minify --sourcemap=linked --target=chrome120"
   },
   "author": "",

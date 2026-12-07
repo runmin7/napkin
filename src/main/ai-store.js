@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { AI_CHATS_DIR, listNoteFiles } = require('./paths');
+const { getAiChatsDir, listNoteFiles } = require('./paths');
 const { isNoteId } = require('./note-store');
 const { writeAtomic } = require('./atomic-write');
 
@@ -15,7 +15,7 @@ const countCache = new Map();
 let countsPrimed = false;
 
 function chatPath(noteId) {
-  return path.join(AI_CHATS_DIR, `${noteId}.json`);
+  return path.join(getAiChatsDir(), `${noteId}.json`);
 }
 
 function makeMessageId() {
@@ -88,7 +88,7 @@ function primeCountsIfNeeded() {
 
   let files;
   try {
-    files = fs.readdirSync(AI_CHATS_DIR).filter((f) => f.endsWith('.txt.json'));
+    files = fs.readdirSync(getAiChatsDir()).filter((f) => f.endsWith('.txt.json'));
   } catch {
     return;
   }
@@ -161,7 +161,7 @@ function pruneOrphanChats() {
 
   let files;
   try {
-    files = fs.readdirSync(AI_CHATS_DIR).filter((f) => f.endsWith('.txt.json'));
+    files = fs.readdirSync(getAiChatsDir()).filter((f) => f.endsWith('.txt.json'));
   } catch {
     return;
   }
@@ -172,6 +172,11 @@ function pruneOrphanChats() {
   }
 }
 
+function resetAiStoreCache() {
+  countCache.clear();
+  countsPrimed = false;
+}
+
 module.exports = {
   getHistory,
   getMessageCount,
@@ -180,4 +185,5 @@ module.exports = {
   clearHistory,
   removeChatFile,
   pruneOrphanChats,
+  resetAiStoreCache,
 };

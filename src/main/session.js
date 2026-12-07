@@ -8,8 +8,27 @@
 // 배선만 늘어 흐름을 따라가기가 오히려 어려워진다.
 
 const { dialog, shell } = require('electron');
-const { NOTES_DIR } = require('./paths');
-const { AI_PROVIDERS, settings, normalizeAiSettings, saveSettings, pruneMissing, rememberLastNote } = require('./settings-store');
+const fs = require('fs');
+const path = require('path');
+const {
+  LOCAL_DEFAULT_DIR,
+  normalizeStorageDir,
+  getStorageConfig,
+  saveStorageConfig,
+  inspectStorageDir,
+  getNotesDir,
+  ensureDirs,
+  sweepTempNotes,
+} = require('./paths');
+const {
+  AI_PROVIDERS,
+  settings,
+  loadSettings,
+  normalizeAiSettings,
+  saveSettings,
+  pruneMissing,
+  rememberLastNote,
+} = require('./settings-store');
 const {
   isNoteId,
   notePath,
@@ -20,6 +39,7 @@ const {
   titleOf,
   readNotes,
   noteIdsByRecency,
+  clearNoteCache,
 } = require('./note-store');
 const { setQuery, buildList, noteIdsInListOrder } = require('./note-list');
 const { SHORTCUT_LABELS, GLOBAL_SHORTCUT_KEYS, findAcceleratorOwner } = require('./accelerators');
@@ -359,7 +379,7 @@ function openNotesFolder() {
     shell.showItemInFolder(notePath(draft.id));
     return;
   }
-  shell.openPath(NOTES_DIR);
+  shell.openPath(getNotesDir());
 }
 
 /* ---------------------------------------------------------------- 딸린 창 */
@@ -372,6 +392,11 @@ function openSettings() {
 function openAiSettings() {
   flushDraft();
   windows.openAiSettingsWindow();
+}
+
+function openStorage() {
+  flushDraft();
+  windows.openStorageWindow();
 }
 
 // 지금 보고 있는 내용을 렌더링해 돌려준다. 띄우는 일은 편집 창이 한다 — 여기는 창을 모른다.
@@ -774,6 +799,124 @@ async function testAndRecordAiConnection({ provider, command, model } = {}) {
   };
 }
 
+/* ---------------------------------------------------------------- 저장 위치(로컬 / 원노트) 설정 */
+
+function storageSummary() {
+  const cfg = getStorageConfig();
+  return {
+    mode: cfg.mode,
+    label: cfg.mode === 'onenote' ? '원노트' : '로컬',
+    activeDir: cfg.activeDir,
+  };
+}
+
+function storagePayload() {
+  const cfg = getStorageConfig();
+  return {
+    ...cfg,
+    localInfo: inspectStorageDir(cfg.effectiveLocalPath),
+    onenoteInfo: inspectStorageDir(cfg.onenotePath),
+  };
+}
+
+function refreshStorageWindow() {
+  if (!windows.hasStorageWindow()) return;
+  windows.sendToStorage(storagePayload());
+}
+
+async function pickStorageDirectory(initialPath) {
+  const parent = windows.storageWindow() || windows.editorWindow();
+  const defaultPath = normalizeStorageDir(initialPath) || getStorageConfig().activeDir;
+  const opts = {
+    title: '메모 저장 폴더 선택',
+    defaultPath: fs.existsSync(defaultPath) ? defaultPath : LOCAL_DEFAULT_DIR,
+    properties: ['openDirectory', 'createDirectory'],
+  };
+  const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+  if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+    return { canceled: true };
+  }
+  const normalized = normalizeStorageDir(res.filePaths[0]);
+  return {
+    canceled: false,
+    path: normalized,
+    info: inspectStorageDir(normalized),
+  };
+}
+
+function inspectStoragePath(targetPath) {
+  const normalized = normalizeStorageDir(targetPath);
+  return inspectStorageDir(normalized);
+}
+
+function saveAndSwitchStorage(next = {}) {
+  const mode = next.mode === 'onenote' ? 'onenote' : 'local';
+  const localPath = normalizeStorageDir(next.localPath);
+  const onenotePath = normalizeStorageDir(next.onenotePath);
+
+  if (mode === 'onenote' && !onenotePath) {
+    return { ok: false, reason: '원노트(클라우드) 모드를 사용하려면 폴더 경로를 지정해 주세요.' };
+  }
+
+  const targetRoot = mode === 'onenote' ? onenotePath : localPath || LOCAL_DEFAULT_DIR;
+  try {
+    fs.mkdirSync(path.join(targetRoot, 'notes'), { recursive: true });
+    fs.mkdirSync(path.join(targetRoot, 'ai-chats'), { recursive: true });
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `지정한 폴더에 접근하거나 생성할 수 없습니다: ${String(err.message || err)}`,
+    };
+  }
+
+  flushDraft();
+  if (!mayReplaceDraft()) {
+    return { ok: false, reason: '현재 메모의 미저장 변경사항이 있어 경로 전환을 취소했습니다.' };
+  }
+
+  const writeErr = saveStorageConfig({ mode, localPath, onenotePath });
+  if (writeErr) return { ok: false, reason: writeErr };
+
+  ensureDirs();
+  sweepTempNotes();
+  saveFailure.clear();
+  clearNoteCache();
+  aiStore.resetAiStoreCache();
+
+  loadSettings({ preserveEnvOnEmpty: true });
+  aiStore.pruneOrphanChats();
+  applyShortcuts();
+  navOrder = null;
+
+  // 새 저장소 폴더의 최근 메모(또는 빈 새 메모)를 편집기에 실어 보낸다.
+  let nextId = null;
+  if (noteExists(settings.lastNote)) {
+    nextId = settings.lastNote;
+  } else {
+    const recent = noteIdsByRecency();
+    if (recent.length > 0) nextId = recent[0];
+  }
+  const content = nextId ? readNote(nextId) : '';
+  replaceDraft(nextId, content, nextId ? content : null);
+  rememberLastNote(nextId);
+
+  sendEditorLoad();
+  refreshList();
+  windows.sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
+  windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
+  windows.sendToEditor(EDITOR.STORAGE, storageSummary());
+  windows.sendToEditor(AI.CONFIG, aiConfigSummary());
+  refreshSettingsWindow();
+  refreshAiSettingsWindow();
+  refreshStorageWindow();
+
+  return {
+    ok: true,
+    payload: storagePayload(),
+    summary: storageSummary(),
+  };
+}
+
 module.exports = {
   // 자동 저장
   setDraftContent,
@@ -808,6 +951,7 @@ module.exports = {
   // 딸린 창과 렌더링
   openSettings,
   openAiSettings,
+  openStorage,
   renderCurrent,
 
   // 삭제와 단축키
@@ -815,6 +959,14 @@ module.exports = {
   assignNoteShortcut,
   clearNoteShortcut,
   saveGlobalShortcuts,
+
+  // 저장 위치 설정
+  storageSummary,
+  storagePayload,
+  refreshStorageWindow,
+  pickStorageDirectory,
+  inspectStoragePath,
+  saveAndSwitchStorage,
 
   // AI 대화와 설정
   getAiSession,

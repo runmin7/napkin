@@ -194,6 +194,35 @@
   color: var(--accent);
 }
 
+/* 현재 활성 저장소(로컬 / 원노트) 표시 및 설정 창 진입 버튼 */
+.storage-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.storage-badge:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.storage-badge.onenote {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* 본문 반영 완료 토스트 (편집 영역 우측 상단) */
 .editor-toast {
   position: absolute;
