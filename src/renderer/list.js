@@ -3,7 +3,7 @@
 // 편집 창과 같은 문서 안에서 돌지만 서로를 직접 부르지는 않는다. 바깥에 내주는 것은
 // createNotePanel이 돌려주는 객체뿐이다.
 
-import { captureShortcut, prettyAccelerator } from './keycapture.js';
+import { prettyAccelerator } from './keycapture.js';
 
 export function createNotePanel() {
   const panelEl = document.getElementById('side-list');
@@ -68,7 +68,7 @@ export function createNotePanel() {
     if (note.viewOnly) {
       const tag = document.createElement('span');
       tag.className = 'tag';
-      tag.textContent = '조회';
+      tag.textContent = '미리보기';
       meta.appendChild(tag);
     }
     if (note.aiCount > 0) {
@@ -245,14 +245,8 @@ export function createNotePanel() {
       menuEl.appendChild(sep);
     };
 
-    add('열기', () => open(note.id));
-    separator();
     add(note.favorite ? '즐겨찾기 해제' : '즐겨찾기', () => api.list.toggleFavorite(note.id));
-    // "열 때"가 들어가야 지금 여는 것이 아니라 다음부터 여는 방식을 정하는 것임이 드러난다.
-    add(note.viewOnly ? '조회 전용 해제' : '열 때 조회 전용으로', () => api.list.toggleViewOnly(note.id));
-    separator();
-    add(note.shortcut ? '단축키 변경' : '단축키 지정', () => assignShortcut(note));
-    if (note.shortcut) add('단축키 해제', () => api.list.setShortcut(note.id, null));
+    add(note.viewOnly ? '기본(편집)으로 열기' : '열 때 미리보기로 보기', () => api.list.toggleViewOnly(note.id));
     separator();
     add('삭제', () => removeNote(note.id), 'danger');
 
@@ -263,15 +257,6 @@ export function createNotePanel() {
     menuEl.style.left = `${Math.min(x, window.innerWidth - rect.width - 4)}px`;
     menuEl.style.top = `${Math.min(y, window.innerHeight - rect.height - 4)}px`;
     menuEl.style.visibility = 'visible';
-  }
-
-  async function assignShortcut(note) {
-    await captureShortcut({
-      title: note.shortcut ? '단축키 변경' : '단축키 지정',
-      target: note.title || '(빈 메모)',
-      current: note.shortcut,
-      verify: (accelerator) => api.list.setShortcut(note.id, accelerator),
-    });
   }
 
   document.addEventListener('mousedown', (e) => {

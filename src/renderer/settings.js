@@ -138,6 +138,7 @@ storageSaveBtn.addEventListener('click', async () => {
 
 /* ================================================================ 2. 단축키 */
 
+const noteCardEl = document.getElementById('note-shortcuts-card');
 const noteListEl = document.getElementById('note-shortcuts');
 const shortcutStatusEl = document.getElementById('shortcut-status');
 const shortcutSaveBtn = document.getElementById('shortcut-save-btn');
@@ -153,14 +154,8 @@ function paintShortcutSlots() {
 
 function paintNoteShortcuts() {
   noteListEl.textContent = '';
-  if (noteShortcuts.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'note-shortcut-empty';
-    empty.textContent =
-      '등록된 메모 단축키가 없습니다. 메모창 오른쪽 목록에서 메모를 우클릭 → [단축키 지정]으로 추가할 수 있습니다.';
-    noteListEl.appendChild(empty);
-    return;
-  }
+  noteCardEl.hidden = noteShortcuts.length === 0;
+  if (noteShortcuts.length === 0) return;
 
   for (const item of noteShortcuts) {
     const row = document.createElement('div');
