@@ -426,13 +426,6 @@
   border-top: 1px solid var(--line-soft);
 }
 
-.note-shortcut-empty {
-  padding: 12px 10px 4px;
-  font-size: 11.8px;
-  line-height: 1.5;
-  color: var(--ink-faint);
-}
-
 .note-shortcut {
   display: flex;
   align-items: center;

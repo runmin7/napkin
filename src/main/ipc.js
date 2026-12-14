@@ -52,11 +52,6 @@ function registerIpc() {
 
   ipcMain.handle(LIST.DELETE, (_e, id) => session.deleteNote(id));
 
-  ipcMain.handle(LIST.SET_SHORTCUT, (_e, { id, accelerator }) => {
-    if (!isNoteId(id)) return { ok: false, reason: '알 수 없는 메모입니다.' };
-    return accelerator ? session.assignNoteShortcut(id, accelerator) : session.clearNoteShortcut(id);
-  });
-
   /* -------------------------------------------------------------- 통합 설정 창 */
 
   ipcMain.on(SETTINGS.READY, () => {
@@ -85,15 +80,11 @@ function registerIpc() {
   ipcMain.handle(AI.CLEAR_HISTORY, (_e, noteId) => session.clearAiHistory(noteId));
   ipcMain.on(AI.OPEN_SETTINGS, () => session.openAiSettings());
 
-  ipcMain.on(AI_SETTINGS.READY, () => session.refreshAiSettingsWindow());
-  ipcMain.on(AI_SETTINGS.CLOSE, () => windows.closeSettingsWindow());
   ipcMain.handle(AI_SETTINGS.SAVE, (_e, nextAi) => session.saveAiSettings(nextAi));
   ipcMain.handle(AI_SETTINGS.TEST, (_e, payload) => session.testAndRecordAiConnection(payload || {}));
 
   /* -------------------------------------------------------------- 저장 위치 설정 */
 
-  ipcMain.on(STORAGE.READY, () => session.refreshStorageWindow());
-  ipcMain.on(STORAGE.CLOSE, () => windows.closeSettingsWindow());
   ipcMain.on(STORAGE.OPEN_ACTIVE_DIR, () => session.openActiveStorageFolder());
   ipcMain.handle(STORAGE.PICK_DIR, (_e, initialPath) => session.pickStorageDirectory(initialPath));
   ipcMain.handle(STORAGE.INSPECT, (_e, targetPath) => session.inspectStoragePath(targetPath));

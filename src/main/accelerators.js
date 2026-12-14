@@ -24,14 +24,14 @@ const WINDOW_SHORTCUTS = {
 };
 
 // 저장하려는 값으로 미리 따져 볼 수 있도록 기본 단축키 쪽은 인자로 받는다.
-function findAcceleratorOwner(accelerator, { shortcuts = settings.shortcuts, skipKey = null, skipNoteId = null } = {}) {
+function findAcceleratorOwner(accelerator, { shortcuts = settings.shortcuts, skipKey = null } = {}) {
   // 전역으로 내주면 OS가 먼저 가로채 정작 메모 창 안에서는 눌리지 않게 된다.
   if (WINDOW_SHORTCUTS[accelerator]) return `메모 창의 "${WINDOW_SHORTCUTS[accelerator]}"`;
   for (const [key, value] of Object.entries(shortcuts)) {
     if (value === accelerator && key !== skipKey) return SHORTCUT_LABELS[key] || '기본 단축키';
   }
   for (const [id, value] of Object.entries(settings.noteShortcuts)) {
-    if (value === accelerator && id !== skipNoteId) {
+    if (value === accelerator) {
       const title = titleOf(readNote(id));
       return `메모 "${title || id}"`;
     }

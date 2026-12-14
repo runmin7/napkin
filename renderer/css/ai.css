@@ -125,12 +125,6 @@
   opacity: 0.75;
 }
 
-.ai-context-badge {
-  font-size: 10.5px;
-  color: var(--ink-faint);
-  white-space: nowrap;
-}
-
 .ai-head-btn {
   flex: none;
   font-size: 11px;

@@ -37,7 +37,6 @@ const {
   readNote,
   writeNote,
   titleOf,
-  readNotes,
   noteIdsByRecency,
   clearNoteCache,
 } = require('./note-store');
@@ -192,13 +191,12 @@ function refreshList() {
 }
 
 function settingsPayload() {
-  const notes = readNotes(pendingEdit());
-  const byId = new Map(notes.map((n) => [n.id, n]));
-  const noteShortcuts = Object.entries(settings.noteShortcuts).map(([id, accelerator]) => ({
-    id,
-    accelerator,
-    title: byId.get(id) ? byId.get(id).title : '',
-  }));
+  const entries = Object.entries(settings.noteShortcuts);
+  const edit = pendingEdit();
+  const noteShortcuts = entries.map(([id, accelerator]) => {
+    const content = edit && edit.id === id ? edit.content : readNote(id);
+    return { id, accelerator, title: titleOf(content) };
+  });
   return { shortcuts: { ...settings.shortcuts }, noteShortcuts };
 }
 
@@ -381,10 +379,6 @@ function openAiSettings() {
   openSettings('ai');
 }
 
-function openStorage() {
-  openSettings('storage');
-}
-
 function openActiveStorageFolder() {
   const dir = getStorageConfig().activeDir;
   ensureDirs();
@@ -469,37 +463,14 @@ async function deleteNote(id) {
 
 /* ---------------------------------------------------------------- 단축키 */
 
-// 메모별 단축키를 바꾼 뒤 화면들을 맞춘다. 목록의 뱃지, 설정 창의 표, 편집 창의 표시.
-function announceShortcutChange(id) {
-  refreshList();
-  refreshSettingsWindow();
-  sendEditorMeta(id);
-}
-
-function assignNoteShortcut(id, accelerator) {
-  const owner = findAcceleratorOwner(accelerator, { skipNoteId: id });
-  if (owner) return { ok: false, reason: `이미 ${owner}에 쓰이고 있습니다.` };
-
-  const previous = settings.noteShortcuts[id];
-  settings.noteShortcuts[id] = accelerator;
-  const failed = applyShortcuts({ expect: accelerator });
-  if (failed.includes(accelerator)) {
-    // 다른 프로그램이 점유한 조합. 지정을 취소하고 원래대로 되돌린다.
-    if (previous) settings.noteShortcuts[id] = previous;
-    else delete settings.noteShortcuts[id];
-    registerShortcuts();
-    return { ok: false, reason: '다른 프로그램이 이미 쓰고 있는 조합입니다.' };
-  }
-  saveSettings();
-  announceShortcutChange(id);
-  return { ok: true };
-}
-
+// 메모별 단축키를 해제한 뒤 화면들을 맞춘다.
 function clearNoteShortcut(id) {
   delete settings.noteShortcuts[id];
   saveSettings();
   applyShortcuts();
-  announceShortcutChange(id);
+  refreshList();
+  refreshSettingsWindow();
+  sendEditorMeta(id);
   return { ok: true };
 }
 
@@ -732,7 +703,7 @@ function aiSettingsPayload() {
 }
 
 function refreshAiSettingsWindow() {
-  if (!windows.hasAiSettingsWindow()) return;
+  if (!windows.hasSettingsWindow()) return;
   windows.sendToAiSettings(aiSettingsPayload());
 }
 
@@ -802,12 +773,12 @@ function storagePayload() {
 }
 
 function refreshStorageWindow() {
-  if (!windows.hasStorageWindow()) return;
+  if (!windows.hasSettingsWindow()) return;
   windows.sendToStorage(storagePayload());
 }
 
 async function pickStorageDirectory(initialPath) {
-  const parent = windows.storageWindow() || windows.editorWindow();
+  const parent = windows.settingsWindow() || windows.editorWindow();
   const defaultPath = normalizeStorageDir(initialPath) || getStorageConfig().activeDir;
   const opts = {
     title: '메모 저장 폴더 선택',
@@ -925,12 +896,10 @@ module.exports = {
   // 딸린 창과 렌더링
   openSettings,
   openAiSettings,
-  openStorage,
   renderCurrent,
 
   // 삭제와 단축키
   deleteNote,
-  assignNoteShortcut,
   clearNoteShortcut,
   saveGlobalShortcuts,
 

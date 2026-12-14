@@ -314,10 +314,7 @@ module.exports = {
   closeSettingsWindow,
   hasSettingsWindow,
   sendToSettings,
-  hasAiSettingsWindow: hasSettingsWindow,
   sendToAiSettings,
-  storageWindow: settingsWindow,
-  hasStorageWindow: hasSettingsWindow,
   sendToStorage,
   flushPendingSettingsTab,
 };

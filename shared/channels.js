@@ -35,7 +35,6 @@ const LIST = {
   TOGGLE_FAVORITE: 'list:toggle-favorite',
   SEARCH: 'list:search',
   DELETE: 'list:delete',
-  SET_SHORTCUT: 'list:set-shortcut',
   TOGGLE_VIEW_ONLY: 'list:toggle-view-only',
   // 메인이 목록에 알리는 것
   DATA: 'list:data',
@@ -65,23 +64,19 @@ const AI = {
   CONFIG: 'ai:config',
 };
 
-// 독립된 AI 설정 창.
+// 통합 설정 창 내 AI 연결 탭.
 const AI_SETTINGS = {
-  READY: 'ai-settings:ready',
   SAVE: 'ai-settings:save',
   TEST: 'ai-settings:test',
-  CLOSE: 'ai-settings:close',
   DATA: 'ai-settings:data',
 };
 
-// 저장 위치 설정(통합 설정 창 내 탭).
+// 통합 설정 창 내 저장 위치 탭.
 const STORAGE = {
-  READY: 'storage:ready',
   PICK_DIR: 'storage:pick-dir',
   INSPECT: 'storage:inspect',
   SAVE: 'storage:save',
   OPEN_ACTIVE_DIR: 'storage:open-active-dir',
-  CLOSE: 'storage:close',
   DATA: 'storage:data',
 };
 

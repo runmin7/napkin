@@ -45,14 +45,23 @@ function readNote(id) {
   }
 }
 
+const FIRST_LINE_PATTERN = /[^\r\n]*\S[^\r\n]*/;
+
 // 성공하면 null, 실패하면 알릴 말을 돌려준다.
+// 저장 직후 캐시를 바로 갱신해 두어 뒤따르는 목록 갱신(refreshList)이 디스크를 다시 읽지 않게 한다.
 function writeNote(id, content) {
-  return writeAtomic(notePath(id), content, '메모 저장 실패');
+  const failure = writeAtomic(notePath(id), content, '메모 저장 실패');
+  if (!failure) {
+    const mtime = mtimeOf(id);
+    if (mtime > 0) noteCache.set(id, { mtime, content, title: titleOf(content) });
+  }
+  return failure;
 }
 
 function titleOf(content) {
-  const first = content.split(/\r?\n/).find((line) => line.trim() !== '');
-  return first ? first.trim().slice(0, 80) : '';
+  if (!content) return '';
+  const match = FIRST_LINE_PATTERN.exec(content);
+  return match ? match[0].trim().slice(0, 80) : '';
 }
 
 // 목록은 저장할 때마다 다시 그려진다. 그때마다 모든 메모를 디스크에서 다시 읽으면
@@ -93,8 +102,11 @@ function readNotes(pendingEdit = null) {
 
   return files.map((id) => {
     const mtime = mtimeOf(id);
-    const content = pendingEdit && pendingEdit.id === id ? pendingEdit.content : cachedNote(id, mtime).content;
-    return { id, content, title: titleOf(content), mtime };
+    if (pendingEdit && pendingEdit.id === id) {
+      return { id, content: pendingEdit.content, title: titleOf(pendingEdit.content), mtime };
+    }
+    const cached = cachedNote(id, mtime);
+    return { id, content: cached.content, title: cached.title, mtime };
   });
 }
 

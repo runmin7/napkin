@@ -1,16 +1,33 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+chcp 65001 >nul
 
-if not exist "node_modules\electron\dist\electron.exe" goto missing
+if not exist "node_modules\electron\dist\electron.exe" (
+  echo.
+  echo   íŒ¨í‚¤ì§€ê°€ ì„¤ì¹˜ë˜ì–´ ìˆì§€ ì•Šì•„ npm install ì„ ë¨¼ì € ì‹¤í–‰í•©ë‹ˆë‹¤...
+  call npm install
+  if errorlevel 1 (
+    echo.
+    echo   npm install ì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤. Node.js ì„¤ì¹˜ ì—¬ë¶€ë¥¼ í™•ì¸í•´ ì£¼ì„¸ìš”.
+    pause
+    exit /b 1
+  )
+)
 
-start "" "node_modules\electron\dist\electron.exe" "%~dp0."
+if not exist "renderer\bundle\editor.js" goto bundle
+if not exist "renderer\bundle\preload.js" goto bundle
+goto launch
+
+:bundle
+call npm run bundle
+if errorlevel 1 (
+  echo.
+  echo   í™”ë©´ ë²ˆë“¤ ìƒì„±ì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤.
+  pause
+  exit /b 1
+)
+
+:launch
+start "" "node_modules\electron\dist\electron.exe" .
 exit /b 0
-
-:missing
-echo.
-echo   ½ÇÇà¿¡ ÇÊ¿äÇÑ ÆÄÀÏÀÌ ¾ø½À´Ï´Ù.
-echo   ÀÌ Æú´õ¿¡¼­ npm install À» ¸ÕÀú ½ÇÇàÇØ ÁÖ¼¼¿ä.
-echo.
-pause
-exit /b 1

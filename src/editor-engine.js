@@ -11,8 +11,8 @@ import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView, keymap, drawSelection, highlightActiveLine, placeholder as cmPlaceholder } from '@codemirror/view';
 import { history, historyKeymap, defaultKeymap, indentWithTab, deleteLine } from '@codemirror/commands';
 import { search, searchKeymap } from '@codemirror/search';
-import { syntaxHighlighting, HighlightStyle, indentUnit, syntaxTree } from '@codemirror/language';
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { syntaxHighlighting, HighlightStyle, indentUnit, syntaxTree, Language, LanguageSupport } from '@codemirror/language';
+import { markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
 import {
   BLANK_CELL_CURSOR,
@@ -1095,6 +1095,19 @@ const appTheme = EditorView.theme({
   },
 });
 
+// markdown() 래퍼를 그대로 부르면 쓰지도 않는 HTML·CSS·JS 파서와 태그 자동완성(@codemirror/autocomplete 등 약 200KB)이
+// 통째로 번들에 딸려 오고 '<'를 칠 때마다 태그 자동완성 창이 뜬다. GFM 마크다운 파서와 링크 붙여넣기만 가볍게 묶어 쓴다.
+// SetextHeading을 빼는 이유는 '---' 구분선을 그을 때마다 윗줄이 제목으로 튀는 현상을 막기 위해서다.
+const noteMarkdown = new LanguageSupport(
+  new Language(
+    markdownLanguage.data,
+    markdownLanguage.parser.configure([{ remove: ['SetextHeading'] }]),
+    [],
+    'markdown'
+  ),
+  [pasteURLAsLink]
+);
+
 export function createEditor(parent, options = {}) {
   const { onChange, placeholder: placeholderText = '' } = options;
 
@@ -1136,12 +1149,7 @@ export function createEditor(parent, options = {}) {
     // Escape는 여기서 먼저 잡아야 찾기 패널이 닫힌다. defaultKeymap보다 앞에 둔 이유다.
     keymap.of(searchKeymap),
     keymap.of([...defaultKeymap, ...historyKeymap]),
-    // SetextHeading을 뺀다. 이 문법은 앞 줄에 텍스트가 있고 다음 줄이 --- 이면
-    // 앞 줄을 제목으로 만든다. 구분선으로 ---를 긋는 일이 훨씬 잦은데
-    // 그때마다 윗줄이 제목으로 튀어 버려서 메모에는 방해만 된다.
-    // addKeymap을 꺼서 @codemirror/lang-markdown의 Prec.high 기본 키맵이 위 목록·인용 처리를
-    // 가로채지 못하게 한다.
-    markdown({ base: markdownLanguage, addKeymap: false, extensions: [{ remove: ['SetextHeading'] }] }),
+    noteMarkdown,
     syntaxHighlighting(markdownHighlight),
     EditorView.lineWrapping,
     // 맞춤법 검사를 끈다. Electron은 기본으로 켜 두는데(webPreferences.spellcheck 기본 true),

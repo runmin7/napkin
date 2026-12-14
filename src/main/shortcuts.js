@@ -51,7 +51,7 @@ function warnShortcutFailure(accelerators) {
     type: 'warning',
     title: '단축키 등록 실패',
     message: '일부 단축키가 등록되지 않았습니다.',
-    detail: `${accelerators.map(describeAccelerator).join('\n')}\n\n다른 프로그램이 이미 쓰고 있는 조합입니다. 트레이 메뉴의 "단축키 설정"에서 다른 조합으로 바꿔 주세요.`,
+    detail: `${accelerators.map(describeAccelerator).join('\n')}\n\n다른 프로그램이 이미 쓰고 있는 조합입니다. 우측 하단 [환경 설정 > 단축키]에서 다른 조합으로 바꿔 주세요.`,
   });
 }
 

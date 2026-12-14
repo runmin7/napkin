@@ -38,7 +38,6 @@ contextBridge.exposeInMainWorld('api', {
     toggleViewOnly: (id) => ipcRenderer.send(LIST.TOGGLE_VIEW_ONLY, id),
     search: (query) => ipcRenderer.send(LIST.SEARCH, query),
     remove: (id) => ipcRenderer.invoke(LIST.DELETE, id),
-    setShortcut: (id, accelerator) => ipcRenderer.invoke(LIST.SET_SHORTCUT, { id, accelerator }),
     onData: (handler) => ipcRenderer.on(LIST.DATA, (_e, payload) => handler(payload)),
   },
 
@@ -64,20 +63,16 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   aiSettings: {
-    ready: () => ipcRenderer.send(AI_SETTINGS.READY),
     save: (ai) => ipcRenderer.invoke(AI_SETTINGS.SAVE, ai),
     test: (payload) => ipcRenderer.invoke(AI_SETTINGS.TEST, payload),
-    close: () => ipcRenderer.send(AI_SETTINGS.CLOSE),
     onData: (handler) => ipcRenderer.on(AI_SETTINGS.DATA, (_e, payload) => handler(payload)),
   },
 
   storage: {
-    ready: () => ipcRenderer.send(STORAGE.READY),
     pickDir: (initialPath) => ipcRenderer.invoke(STORAGE.PICK_DIR, initialPath),
     inspect: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT, targetPath),
     save: (config) => ipcRenderer.invoke(STORAGE.SAVE, config),
     openActiveDir: () => ipcRenderer.send(STORAGE.OPEN_ACTIVE_DIR),
-    close: () => ipcRenderer.send(STORAGE.CLOSE),
     onData: (handler) => ipcRenderer.on(STORAGE.DATA, (_e, payload) => handler(payload)),
   },
 

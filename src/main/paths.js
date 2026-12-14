@@ -100,11 +100,7 @@ function getNotesDir() {
 }
 
 function getAiChatsDir() {
-  return path.join(getAiChatsRoot(), 'ai-chats');
-}
-
-function getAiChatsRoot() {
-  return getDataDir();
+  return path.join(getDataDir(), 'ai-chats');
 }
 
 function getSettingsPath() {
@@ -148,10 +144,6 @@ function rendererFile(name) {
 
 function assetFile(name) {
   return unpackedOrRoot('assets', name);
-}
-
-function docFile(name) {
-  return unpackedOrRoot(name);
 }
 
 /* ---------------------------------------------------------------- 폴더 준비와 정리 */
@@ -225,7 +217,6 @@ module.exports = {
   getBackupPath,
   rendererFile,
   assetFile,
-  docFile,
   ensureDirs,
   listNoteFiles,
   sweepTempNotes,

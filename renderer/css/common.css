@@ -1,41 +1,4 @@
-/* 창을 가리지 않고 쓰이는 것들. 입력칸, 버튼, 안내 문구, 묶음 제목.
-   설정 창의 틀(.pane)도 여기 있다. */
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.pane-head {
-  padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.pane-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  margin: 0 0 10px;
-  letter-spacing: 0.02em;
-}
-
-.pane-body {
-  flex: 1;
-  overflow-y: auto;
-}
-
-.pane-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-}
-
-.pane-foot .spacer {
-  flex: 1;
-}
+/* 창들이 공통으로 쓰는 입력칸, 버튼, 빈 목록 안내, 묶음 제목. */
 
 input[type='text'],
 input[type='search'] {
@@ -94,20 +57,12 @@ button.link:hover {
   background: transparent;
 }
 
-.hint {
-  font-size: 11.5px;
-  color: var(--ink-faint);
-  line-height: 1.6;
-  margin: 0;
-}
-
 .empty {
   padding: 28px 16px;
   text-align: center;
   color: var(--ink-faint);
   font-size: 12.5px;
 }
-
 
 .group-label {
   display: flex;
