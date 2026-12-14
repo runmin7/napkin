@@ -16,9 +16,7 @@ function registerIpc() {
 
   ipcMain.on(EDITOR.READY, () => {
     session.sendEditorLoad();
-    windows.sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
     windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
-    windows.sendToEditor(EDITOR.STORAGE, session.storageSummary());
     session.refreshList();
   });
 
@@ -40,12 +38,10 @@ function registerIpc() {
   });
 
   ipcMain.on(EDITOR.NEW, () => session.newNote());
-  ipcMain.on(EDITOR.TOGGLE_PIN, () => windows.toggleAlwaysOnTop());
   ipcMain.on(EDITOR.OPEN_FOLDER, () => session.openNotesFolder());
-  ipcMain.on(EDITOR.OPEN_STORAGE, () => session.openStorage());
+  ipcMain.on(EDITOR.OPEN_SETTINGS, () => session.openSettings('storage'));
 
   ipcMain.handle(EDITOR.PREVIEW, () => session.renderCurrent());
-  ipcMain.handle(EDITOR.TOGGLE_FAVORITE, () => session.toggleCurrentFavorite());
 
   /* -------------------------------------------------------------- 목록 패널 */
 
@@ -61,9 +57,14 @@ function registerIpc() {
     return accelerator ? session.assignNoteShortcut(id, accelerator) : session.clearNoteShortcut(id);
   });
 
-  /* -------------------------------------------------------------- 설정 창 */
+  /* -------------------------------------------------------------- 통합 설정 창 */
 
-  ipcMain.on(SETTINGS.READY, () => session.refreshSettingsWindow());
+  ipcMain.on(SETTINGS.READY, () => {
+    session.refreshStorageWindow();
+    session.refreshSettingsWindow();
+    session.refreshAiSettingsWindow();
+    windows.flushPendingSettingsTab();
+  });
   ipcMain.on(SETTINGS.CLOSE, () => windows.closeSettingsWindow());
 
   ipcMain.handle(SETTINGS.SAVE, (_e, next) => session.saveGlobalShortcuts(next));
@@ -85,14 +86,15 @@ function registerIpc() {
   ipcMain.on(AI.OPEN_SETTINGS, () => session.openAiSettings());
 
   ipcMain.on(AI_SETTINGS.READY, () => session.refreshAiSettingsWindow());
-  ipcMain.on(AI_SETTINGS.CLOSE, () => windows.closeAiSettingsWindow());
+  ipcMain.on(AI_SETTINGS.CLOSE, () => windows.closeSettingsWindow());
   ipcMain.handle(AI_SETTINGS.SAVE, (_e, nextAi) => session.saveAiSettings(nextAi));
   ipcMain.handle(AI_SETTINGS.TEST, (_e, payload) => session.testAndRecordAiConnection(payload || {}));
 
   /* -------------------------------------------------------------- 저장 위치 설정 */
 
   ipcMain.on(STORAGE.READY, () => session.refreshStorageWindow());
-  ipcMain.on(STORAGE.CLOSE, () => windows.closeStorageWindow());
+  ipcMain.on(STORAGE.CLOSE, () => windows.closeSettingsWindow());
+  ipcMain.on(STORAGE.OPEN_ACTIVE_DIR, () => session.openActiveStorageFolder());
   ipcMain.handle(STORAGE.PICK_DIR, (_e, initialPath) => session.pickStorageDirectory(initialPath));
   ipcMain.handle(STORAGE.INSPECT, (_e, targetPath) => session.inspectStoragePath(targetPath));
   ipcMain.handle(STORAGE.SAVE, (_e, next) => session.saveAndSwitchStorage(next));

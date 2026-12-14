@@ -4,8 +4,8 @@ import { createEditor } from '../editor-engine.js';
 import { toAccelerator, prettyAccelerator, isCapturing } from './keycapture.js';
 import { createNotePanel } from './list.js';
 import { createAiPanel } from './ai-panel.js';
+import { createReaderSearch } from './reader-search.js';
 
-const starEl = document.getElementById('star');
 const shortcutEl = document.getElementById('shortcut');
 const viewOnlyEl = document.getElementById('view-only');
 const savedEl = document.getElementById('saved');
@@ -15,6 +15,7 @@ const readerEl = document.getElementById('reader');
 const mdEl = document.getElementById('md');
 const previewBtn = document.getElementById('preview');
 const toastEl = document.getElementById('editor-toast');
+const readerSearch = createReaderSearch({ readerEl, mdEl });
 
 let toastTimer = null;
 function showEditorToast(message) {
@@ -69,22 +70,7 @@ const aiPanel = createAiPanel({
   onReturnFocus: () => focusEditor(),
 });
 
-// 즐겨찾기도 파일이 있어야 걸 수 있다. 한 글자도 쓰지 않은 새 메모에서 누른 경우를 구분해 알린다.
-const FAVORITE_MESSAGE = {
-  empty: '내용을 입력하면 즐겨찾기할 수 있습니다',
-  failed: '즐겨찾기하지 못했습니다',
-};
-
-async function toggleFavorite() {
-  const result = await api.editor.toggleFavorite();
-  // 성공하면 별 표시가 메타 갱신으로 따라오므로 따로 알리지 않는다.
-  if (result !== 'ok') setStatus(FAVORITE_MESSAGE[result] || FAVORITE_MESSAGE.failed);
-}
-
 function applyMeta(payload) {
-  starEl.classList.toggle('on', payload.favorite);
-  starEl.textContent = payload.favorite ? '★' : '☆';
-  starEl.title = payload.favorite ? '즐겨찾기 해제' : '즐겨찾기';
   if (payload.shortcut) {
     shortcutEl.hidden = false;
     shortcutEl.textContent = prettyAccelerator(payload.shortcut);
@@ -113,6 +99,7 @@ function putHtml(html) {
 
 // html을 주면 읽기 쪽으로, 주지 않으면 편집기로 돌아간다.
 function setReading(next, html) {
+  readerSearch.close(false);
   reading = next;
   readerEl.hidden = !next;
   editorEl.hidden = next;
@@ -179,23 +166,8 @@ api.editor.onSaveFailed((payload) => {
   if (payload && payload.message) savedEl.title = payload.message;
 });
 
-const pinBtn = document.getElementById('pin');
-const storageBtn = document.getElementById('storage-btn');
 const aiTriggerBtn = document.getElementById('ai-btn');
 let appShortcuts = { toggleAi: 'Ctrl+J' };
-
-api.editor.onPin((on) => {
-  pinBtn.classList.toggle('on', on);
-  pinBtn.title = on ? '항상 위 고정 해제' : '항상 위에 고정';
-});
-
-api.editor.onStorage((summary) => {
-  if (!summary || !storageBtn) return;
-  const isOnenote = summary.mode === 'onenote';
-  storageBtn.textContent = summary.label || (isOnenote ? '원노트' : '로컬');
-  storageBtn.classList.toggle('onenote', isOnenote);
-  storageBtn.title = `저장 위치 설정 열기 (현재: ${storageBtn.textContent} — ${summary.activeDir || ''})`;
-});
 
 api.editor.onShortcuts((next) => {
   if (!next || typeof next !== 'object') return;
@@ -214,22 +186,14 @@ document.getElementById('new-note').addEventListener('click', () => {
   api.editor.newNote();
 });
 
-pinBtn.addEventListener('click', () => api.editor.togglePin());
-
-starEl.addEventListener('click', async () => {
-  await toggleFavorite();
-  // 별을 누르느라 커서가 버튼으로 옮겨 갔다. 바로 이어서 쓸 수 있게 돌려놓는다.
-  focusEditor();
-});
-
 document.getElementById('open-folder').addEventListener('click', () => {
   api.editor.openFolder();
   // 폴더 창으로 포커스가 넘어가므로 입력이 이어지도록 커서를 돌려 놓는다.
   focusEditor();
 });
 
-storageBtn.addEventListener('click', () => {
-  api.editor.openStorage();
+document.getElementById('settings-btn').addEventListener('click', () => {
+  api.editor.openSettings();
 });
 
 // 미리볼 수 없는 이유마다 다른 말을 한다. 글자는 있는데 링크 참조 정의처럼 화면에 아무것도
@@ -285,6 +249,12 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  // 미리보기 찾기 바가 열려 있으면 창을 숨기지 않고 찾기 바만 닫는다.
+  if (reading && readerSearch.isOpen()) {
+    readerSearch.close(true);
+    return;
+  }
+
   // 목록은 늘 붙어 있으므로 닫는 대신 읽거나 쓰던 자리로 돌아간다.
   if (panel.containsFocus()) {
     if (panel.clearSearch()) return;
@@ -309,6 +279,20 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     aiPanel.toggle();
     return;
+  }
+
+  // 미리보기 모드에서도 Ctrl+F / F3 / Ctrl+G로 단어 검색을 지원한다.
+  if (reading && !e.altKey && !e.metaKey) {
+    if (e.ctrlKey && !e.shiftKey && e.code === 'KeyF') {
+      e.preventDefault();
+      readerSearch.open();
+      return;
+    }
+    if (readerSearch.isOpen() && (e.code === 'F3' || (e.ctrlKey && e.code === 'KeyG'))) {
+      e.preventDefault();
+      readerSearch.step(e.shiftKey ? -1 : 1);
+      return;
+    }
   }
 
   if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;

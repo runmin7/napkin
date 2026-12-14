@@ -112,6 +112,74 @@
   outline: none;
 }
 
+.reader-search {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.reader-search input {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  width: 200px;
+  max-width: 50%;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.reader-search input:focus {
+  outline: 1px solid var(--accent);
+}
+
+.reader-search-count {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  min-width: 38px;
+}
+
+.reader-search button {
+  font-family: inherit;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.reader-search button:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.reader-search button.close {
+  margin-left: auto;
+  padding: 2px 7px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.reader-match {
+  background: var(--match);
+  color: var(--match-ink);
+  border-radius: 2px;
+}
+
+.reader-match.active {
+  outline: 1.5px solid var(--match-ink);
+}
+
 .statusbar {
   display: flex;
   align-items: center;
@@ -194,35 +262,6 @@
   color: var(--accent);
 }
 
-/* 현재 활성 저장소(로컬 / 원노트) 표시 및 설정 창 진입 버튼 */
-.storage-badge {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.storage-badge:hover {
-  background: var(--hover);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.storage-badge.onenote {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 /* 본문 반영 완료 토스트 (편집 영역 우측 상단) */
 .editor-toast {
   position: absolute;
@@ -239,34 +278,31 @@
   pointer-events: none;
 }
 
-/* 상태바의 별. 항상 위 고정 버튼과 달리 배경은 칠하지 않고 색으로만 켜짐을 알린다.
-   목록 안의 별과 같은 결로 보여야 같은 기능임이 드러난다. */
-.statusbar .star {
-  font-size: 12px;
-}
-
-.statusbar .star.on,
-.statusbar .star.on:hover {
-  background: transparent;
-  color: var(--accent);
-}
-
 /* 저장 실패. 상태바에서 유일하게 눈에 띄어야 하는 문구다. */
 #saved.failed {
   color: var(--danger);
   font-weight: 600;
 }
 
-/* 글자 수. 저장 시각과 붙어 보이지 않게 구분선을 하나 둔다. */
+/* 글자 수와 저장 시각. 둘 다 있을 때만 가운데 구분선을 긋고, 오른쪽 끝에는 전체 설정 아이콘을 고정한다. */
 .statusbar .count {
-  padding-right: 8px;
-  border-right: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
 
-.statusbar .count:empty {
-  padding-right: 0;
-  border-right: 0;
+.statusbar .saved-status:not(:empty) {
+  padding-left: 8px;
+}
+
+.statusbar .count:not(:empty) + .saved-status:not(:empty) {
+  border-left: 1px solid var(--line);
+}
+
+.statusbar .settings-corner {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--line-soft);
 }
 
 .badge {

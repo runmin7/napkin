@@ -39,7 +39,6 @@ const DEFAULT_SETTINGS = {
   keepContextAiNotes: [],
   lastNote: null,
   windowBounds: null,
-  alwaysOnTop: false,
   ai: DEFAULT_AI_SETTINGS,
 };
 
@@ -145,7 +144,6 @@ function loadSettings({ preserveEnvOnEmpty = false } = {}) {
           ...DEFAULT_SETTINGS,
           shortcuts: { ...settings.shortcuts },
           windowBounds: settings.windowBounds,
-          alwaysOnTop: settings.alwaysOnTop,
           ai: JSON.parse(JSON.stringify(settings.ai)),
         }
       : DEFAULT_SETTINGS;

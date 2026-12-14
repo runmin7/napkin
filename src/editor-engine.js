@@ -4,14 +4,14 @@
 // 돌려주는 몇 개의 함수만 쓴다. 그래야 나중에 라이브러리를 갈아타거나 textarea로
 // 되돌릴 때 이 파일만 다시 쓰면 된다.
 //
-// 이 파일은 그대로 로드되지 않는다. esbuild가 renderer/vendor/editor-bundle.js로
+// 이 파일은 그대로 로드되지 않는다. esbuild가 renderer/bundle/editor.js로
 // 묶어 주고, editor.html은 그 번들을 불러 쓴다. (npm run bundle)
 
 import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView, keymap, drawSelection, highlightActiveLine, placeholder as cmPlaceholder } from '@codemirror/view';
 import { history, historyKeymap, defaultKeymap, indentWithTab, deleteLine } from '@codemirror/commands';
 import { search, searchKeymap } from '@codemirror/search';
-import { syntaxHighlighting, HighlightStyle, indentUnit } from '@codemirror/language';
+import { syntaxHighlighting, HighlightStyle, indentUnit, syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
 import {
@@ -25,7 +25,16 @@ import {
   makeBlankRow,
   makeDelimiterRow,
 } from './md-table.js';
-import { DEFAULT_DELIMITER, bulletItem, indentWidth, isBlankLine, orderedItem } from './md-list.js';
+import {
+  DEFAULT_DELIMITER,
+  blockquoteLine,
+  bulletItem,
+  indentWidth,
+  isBlankLine,
+  isThematicBreak,
+  listItem,
+  orderedItem,
+} from './md-list.js';
 
 // 마크다운 문법을 화면에서 어떻게 보이게 할지.
 // 글자 자체는 건드리지 않는다. `**굵게**`는 파일에도 그대로 `**굵게**`로 남는다.
@@ -59,6 +68,15 @@ const markdownHighlight = HighlightStyle.define([
   // 기호는 바깥 strong의 700을 물려받으므로, 눌러 두지 않으면 본문과 같이 굵어진다.
   { tag: tags.processingInstruction, color: 'var(--syntax)', fontWeight: '400' },
 ]);
+
+// 코드 블록(``` 또는 ~~~) 안에서는 표·목록·인용 자동 편집이 끼어들지 않게 막는다.
+// diff나 yaml, 마크다운 예시를 코드 블록에 적을 때 '-', '+', '1.', '|'가 오동작하면 곤란하다.
+function isInFencedCode(state, pos) {
+  for (let node = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'FencedCode') return true;
+  }
+  return false;
+}
 
 // Ctrl+B. 고른 글자 좌우에 **를 붙인다. 이미 붙어 있으면 떼어낸다.
 // 화면에 굵게 보이는 것은 위 하이라이트가 그렇게 그려 줄 뿐이고, 파일에는 **가 그대로 남는다.
@@ -123,6 +141,7 @@ function toggleBold(view) {
 // 커서가 놓인 줄이 표의 줄이면 그 줄을 돌려준다. 아니면 null.
 function tableLineAt(state) {
   const range = state.selection.main;
+  if (isInFencedCode(state, range.head)) return null;
   const line = state.doc.lineAt(range.head);
   // 여러 줄에 걸친 선택은 표가 거들 일이 아니다. 원래의 들여쓰기·줄바꿈에 넘긴다.
   // 한 줄 안의 선택은 그대로 받는다. Tab으로 칸을 옮겨 오면 글자가 골라진 채이므로,
@@ -239,6 +258,8 @@ function moveToNeighborRow(view, line, step) {
 
 // Tab과 Shift+Tab. 표 밖이라면 false를 돌려줘 원래의 들여쓰기로 넘긴다.
 function moveCell(view, step) {
+  if (view.composing) return false;
+
   const { state } = view;
   const range = state.selection.main;
   const line = tableLineAt(state);
@@ -266,57 +287,59 @@ function moveCell(view, step) {
 const tableNextCell = (view) => moveCell(view, 1);
 const tablePrevCell = (view) => moveCell(view, -1);
 
-// 목록에서의 Tab과 Shift+Tab.
+// 목록과 인용문에서의 Enter, Shift+Enter, Tab, Shift+Tab, Backspace.
 //
-// '1.' 다음 Enter를 치면 다음 줄이 '2.'로 시작한다(마크다운 확장이 해 주는 일이다).
-// 거기서 Tab을 누르면 번호를 떼고 하위 불릿으로 내리고, Shift+Tab이면 한 단계 올린다.
-// 올라간 자리가 번호 목록이면 번호를 되살리고 불릿 목록이면 불릿인 채로 둔다.
-// 계층을 바꾸자고 마커를 손으로 지웠다 다시 쓸 일이 없어진다.
-// 목록 줄이 아니면 false를 돌려줘 원래의 들여쓰기(indentWithTab)로 넘긴다.
+// @codemirror/lang-markdown의 기본 키맵(addKeymap)은 끄고 여기서 직접 다룬다.
+// 기본 키맵은 두 번째 빈 항목에서 Enter를 치면 목록을 끝내는 대신 빈 줄을 끼워 넣어
+// 느슨한 목록(non-tight list)으로 바꾸고, 그 뒤부터는 Enter마다 빈 줄을 두 줄씩 넣으며,
+// Backspace로 마커를 지울 때도 공백을 남겨 두어 빠른 메모 흐름에서는 어색하기 때문이다.
 
-// 들여쓰기 한 단계. 아래 indentUnit도 같은 값을 쓴다. 폭이 어긋나면 Tab과 Shift+Tab이
-// 서로의 결과를 제자리로 되돌리지 못한다.
+// 들여쓰기 한 단계. 아래 indentUnit도 같은 값을 쓴다. 4칸이어야 '1. 상위' 아래에서도
+// 미리보기(marked)와 편집기 모두 하위 목록으로 어긋남 없이 읽는다.
 const INDENT = '    ';
-const BULLET = '- ';
+const DEFAULT_BULLET_MARKER = '-';
 
-// 커서가 놓인 줄. 여러 줄에 걸친 선택은 목록이 거들 일이 아니므로 null.
-function listLineAt(state) {
-  const range = state.selection.main;
-  const line = state.doc.lineAt(range.head);
-  if (state.doc.lineAt(range.anchor).number !== line.number) return null;
-  return line;
+// 한 줄 안에서 줄바꿈할 때 가르는 자리 양옆의 군더더기 공백을 걷어낸다.
+// 단, 마커 직후 위치(minFrom)보다 왼쪽은 마커의 일부이므로 침범하지 않는다.
+function trimSplitBounds(lineText, minFrom, rawFrom, rawTo) {
+  let cutFrom = Math.max(minFrom, rawFrom);
+  let cutTo = Math.max(cutFrom, rawTo);
+  while (cutFrom > minFrom && lineText[cutFrom - 1] === ' ') cutFrom -= 1;
+  while (cutTo < lineText.length && lineText[cutTo] === ' ') cutTo += 1;
+  return { cutFrom, cutTo };
 }
 
 // 줄의 머리(들여쓰기 + 마커 + 뒤 공백)를 통째로 갈아끼운다. 뒤 항목의 번호 고침까지
 // 한 번에 넣어야 Ctrl+Z 한 번으로 통째로 되돌아간다.
-// 커서는 글자 기준 제자리에 둔다. 머리 안에 서 있었다면 내용 첫 글자로 옮긴다.
+// 커서나 한 줄 선택은 본문 글자 기준 제자리에 유지하고, 머리 안에 있던 끝점은 본문 첫 글자로 옮긴다.
 function replaceLineHead(view, line, contentFrom, head, following) {
-  const offset = view.state.selection.main.head - line.from;
+  const range = view.state.selection.main;
   const shift = head.length - contentFrom;
+  const mapOffset = (pos) => {
+    const offset = pos - line.from;
+    return line.from + Math.max(offset, contentFrom) + shift;
+  };
 
   view.dispatch({
     changes: [{ from: line.from, to: line.from + contentFrom, insert: head }, ...following],
-    selection: { anchor: line.from + Math.max(offset, contentFrom) + shift },
+    selection: EditorSelection.range(mapOffset(range.anchor), mapOffset(range.head)),
     scrollIntoView: true,
     userEvent: 'input',
   });
   return true;
 }
 
-// 같은 깊이의 뒤 항목 번호를 다시 매긴다. firstNumber부터 하나씩 이어지는 동안만
-// delta를 더하고, 어긋나면 그 자리에서 멈춘다.
+// 같은 깊이의 뒤 항목 번호를 다시 매긴다. 같은 구분 기호('.' 또는 ')')로 firstNumber부터
+// 하나씩 이어지는 동안만 delta를 더하고, 어긋나면 그 자리에서 멈춘다.
 //
-// 멈추는 규칙은 마크다운 확장이 Enter에서 쓰는 것과 같다(renumberList). 번호를 전부
-// '1.'로만 적어 두는 사람이 많은데, 그런 목록까지 앱이 고쳐 놓으면 쓴 사람의 뜻을
-// 거스르는 꼴이 된다. 이미 번호가 제대로 이어진 목록만 따라간다.
-function renumberChanges(state, line, indent, firstNumber, delta) {
+// 이미 번호가 차례대로 이어진 목록만 따라간다. '100. 현금 / 200. 예금' 같은 코드성 번호나
+// 일부러 전부 '1.'로만 적어 둔 목록을 앱이 멋대로 덮어쓰지 않기 위해서다.
+function renumberChanges(state, line, indent, firstNumber, delimiter, delta) {
   const changes = [];
   let expect = firstNumber;
 
   for (let n = line.number + 1; n <= state.doc.lines; n += 1) {
     const next = state.doc.line(n);
-    // 빈 줄에서 멈춘다. 한 목록이 이어지는 것인지 다른 목록이 시작한 것인지 글자만으로는
-    // 가릴 수 없어, 애매하면 건드리지 않는 쪽을 고른다.
     if (isBlankLine(next.text)) break;
 
     const lead = indentWidth(next.text);
@@ -324,12 +347,12 @@ function renumberChanges(state, line, indent, firstNumber, delta) {
     if (lead < indent) break; // 상위로 빠져나왔다.
 
     const item = orderedItem(next.text);
-    if (!item || item.number !== expect) break;
+    if (!item || item.delimiter !== delimiter || item.number !== expect) break;
 
     changes.push({
       from: next.from + item.indent,
       to: next.from + item.numberTo,
-      insert: String(expect + delta),
+      insert: String(Math.max(1, expect + delta)),
     });
     expect += 1;
   }
@@ -337,9 +360,8 @@ function renumberChanges(state, line, indent, firstNumber, delta) {
   return changes;
 }
 
-// 내어쓴 깊이에서 이 줄과 나란히 설 형제를 한쪽 방향으로 찾는다. step이 -1이면 위, 1이면 아래.
-// 거기에 맞춰 마커를 고르므로 번호인지 불릿인지까지 가려서 돌려준다.
-// 맞출 상대가 없으면(빈 줄, 상위 깊이, 이어 쓴 본문) null.
+// 목표 깊이에서 이 줄과 나란히 설 형제를 한쪽 방향으로 찾는다. step이 -1이면 위, 1이면 아래.
+// 거기에 맞춰 마커와 체크박스 여부를 고른다. 맞출 상대가 없으면 null.
 function siblingToward(state, line, indent, step) {
   for (let n = line.number + step; n >= 1 && n <= state.doc.lines; n += step) {
     const near = state.doc.line(n);
@@ -349,74 +371,661 @@ function siblingToward(state, line, indent, step) {
     if (lead > indent) continue;
     if (lead < indent) return null;
 
-    // 같은 깊이의 줄을 만났다. 목록 항목이 아니라면 이어받을 것이 없다.
     const ordered = orderedItem(near.text);
     if (ordered) return { kind: 'ordered', number: ordered.number, delimiter: ordered.delimiter };
 
     const bullet = bulletItem(near.text);
-    return bullet ? { kind: 'bullet', marker: bullet.marker } : null;
+    return bullet ? { kind: 'bullet', marker: bullet.marker, isTask: bullet.isTask } : null;
   }
   return null;
 }
 
-// Tab. '2. 내용'을 '    - 내용'으로 내린다. 번호가 하나 빠졌으니 뒤 항목을 당긴다.
-function indentAsBullet(view) {
-  const { state } = view;
-  const line = listLineAt(state);
-  if (!line) return false;
-
-  const item = orderedItem(line.text);
-  if (!item) return false;
-
-  const head = ' '.repeat(item.indent + INDENT.length) + BULLET;
-  const following = renumberChanges(state, line, item.indent, item.number + 1, -1);
-  return replaceLineHead(view, line, item.contentFrom, head, following);
-}
-
-// Shift+Tab. 불릿을 한 단계 올린다. 올라간 자리에서 무엇이 되는지는 그 자리의 형제가 정한다.
-// 형제가 번호면 그 번호열에 끼어들고, 불릿이면 불릿인 채로 깊이만 줄인다. 한 목록 안에
-// 불릿과 번호가 섞이지 않게 하려는 것이다.
+// Tab으로 한 단계 들어갈 목표 들여쓰기 칸 수를 구한다. 들어갈 수 없는 자리면 null.
 //
-// 위만 보지 않고 아래까지 보는 이유가 있다. 중첩된 번호 목록의 첫 항목을 Tab으로 내렸다가
-// 되돌리는 길에는 위에 형제가 없고 아래에만 있다. 위만 보면 그 왕복이 제자리로 오지 않는다.
-//
-// 위아래 어디에도 형제가 없으면 줄 모양만으로는 가릴 수 없다. 그때는 0칸으로 올라갈 때만
-// 번호로 되돌린다. 들여쓴 자리에 혼자 남는 항목까지 번호로 바꾸면, 거기까지 Tab으로
-// 내려왔을 뿐인 불릿이 번호가 되어 버린다.
-//
-// 들여쓰기가 없는 불릿은 올라갈 자리가 없다. 평범한 '- 목록'이 Shift+Tab 한 번에
-// 번호 목록으로 바뀌어 버리지 않도록 여기서 넘긴다.
-function outdentListItem(view) {
-  const { state } = view;
-  const line = listLineAt(state);
-  if (!line) return false;
+// 첫 항목이거나 이미 윗 항목보다 한 단계 들어가 있는 항목을 또 밀어 넣으면 마크다운에서는
+// 하위 목록이 아니라 4칸 코드 블록이나 줄바꿈으로 깨진다. 받쳐 줄 상위 항목이 위에 있을 때만
+// 들여쓰기를 허용하고, AI 답변처럼 이미 2칸·3칸으로 짜인 하위 목록이 있으면 그 폭에 맞춘다.
+function resolveIndentTarget(state, line, item) {
+  let existingChildIndent = null;
 
-  const item = bulletItem(line.text);
-  if (!item || item.indent === 0) return false;
+  for (let n = line.number - 1; n >= 1; n -= 1) {
+    const near = state.doc.line(n);
+    if (isBlankLine(near.text)) return null;
 
-  const indent = Math.max(0, item.indent - INDENT.length);
-  const above = siblingToward(state, line, indent, -1);
-  const below = above ? null : siblingToward(state, line, indent, 1);
-  const sibling = above || below;
+    const nearItem = listItem(near.text);
+    if (!nearItem) {
+      if (indentWidth(near.text) > item.indent) continue;
+      return null;
+    }
 
-  // 형제가 있으면 그 생김새를 따르고, 없으면 아직 하위 깊이인지로 가른다.
-  const keepBullet = sibling ? sibling.kind === 'bullet' : indent > 0;
-  if (keepBullet) {
-    // 합류하는 목록의 마커를 따른다. 같은 깊이에서 마커가 갈리면 마크다운이 별개 목록으로 읽는다.
-    // 형제가 없으면 이 줄이 쓰던 글자를 그대로 둔다(손으로 쓴 * 나 +).
-    // 번호가 끼어들지 않으니 뒤 항목을 다시 매길 일도 없다.
-    const marker = sibling ? sibling.marker : item.marker;
-    return replaceLineHead(view, line, item.contentFrom, ' '.repeat(indent) + marker + ' ', []);
+    if (nearItem.indent > item.indent) {
+      existingChildIndent =
+        existingChildIndent === null ? nearItem.indent : Math.min(existingChildIndent, nearItem.indent);
+      continue;
+    }
+
+    if (nearItem.indent === item.indent) {
+      if (existingChildIndent !== null) return existingChildIndent;
+
+      // 바로 아래에 이미 더 좁은 폭(예: 2칸)의 하위 항목이 달려 있으면 그 폭과 나란히 맞춘다.
+      const nextLine = lineAt(state, line.number + 1);
+      const nextItem = nextLine ? listItem(nextLine.text) : null;
+      if (nextItem && nextItem.indent > item.indent && nextItem.indent < item.indent + INDENT.length) {
+        return nextItem.indent;
+      }
+
+      return item.indent + INDENT.length;
+    }
+
+    // 가장 가까운 윗 항목이 이미 이 줄보다 바깥에 있다. 한 단계를 건너뛰게 되므로 막는다.
+    return null;
   }
 
-  // 위 형제 다음에 끼어들면 그 번호 뒤를 잇고, 아래 형제 앞에 끼어들면 그 번호를 가져온다.
-  // 어느 쪽이든 번호가 하나 끼어들었으니 뒤 항목을 민다.
-  const number = above ? above.number + 1 : below ? below.number : 1;
-  const delimiter = sibling ? sibling.delimiter : DEFAULT_DELIMITER;
+  return null;
+}
 
-  const head = ' '.repeat(indent) + number + delimiter + ' ';
-  const following = renumberChanges(state, line, indent, number, 1);
-  return replaceLineHead(view, line, item.contentFrom, head, following);
+// Shift+Tab으로 한 단계 나올 목표 들여쓰기 칸 수를 구한다.
+// 기본은 4칸씩 줄이되, AI가 만든 2칸·3칸 중첩 목록처럼 바로 바깥 상위 항목이 그 사이에 있으면
+// 상위 항목을 건너뛰지 않고 그 자리로 정확히 내어쓴다.
+function resolveOutdentTarget(state, line, item) {
+  const minIndent = Math.max(0, item.indent - INDENT.length);
+
+  for (let n = line.number - 1; n >= 1; n -= 1) {
+    const near = state.doc.line(n);
+    if (isBlankLine(near.text)) break;
+
+    const nearItem = listItem(near.text);
+    if (!nearItem) {
+      if (indentWidth(near.text) >= item.indent) continue;
+      break;
+    }
+
+    if (nearItem.indent < item.indent) {
+      return nearItem.indent > minIndent ? nearItem.indent : minIndent;
+    }
+  }
+
+  return minIndent;
+}
+
+// 한 줄짜리 목록 항목을 한 단계 들여쓰기 위한 변경 명세를 계산한다.
+// 목록 줄이 아니면 null, 더 들여쓸 수 없는 목록 줄이면 { noop: true }를 돌려준다.
+function planIndentLine(state, line) {
+  const item = listItem(line.text);
+  if (!item) return null;
+
+  const targetIndent = resolveIndentTarget(state, line, item);
+  if (targetIndent === null) return { noop: true };
+
+  const above = siblingToward(state, line, targetIndent, -1);
+  const below = above ? null : siblingToward(state, line, targetIndent, 1);
+  const sibling = above || below;
+
+  const oldFollowing =
+    item.kind === 'ordered'
+      ? renumberChanges(state, line, item.indent, item.number + 1, item.delimiter, -1)
+      : [];
+
+  if (item.kind === 'ordered') {
+    // 들어갈 자리에 이미 번호 하위 목록이 있으면 그 번호열에 합류하고, 없으면 하위 불릿으로 내린다.
+    if (sibling && sibling.kind === 'ordered') {
+      const number = above ? above.number + 1 : sibling.number;
+      const head = ' '.repeat(targetIndent) + number + sibling.delimiter + ' ';
+      const newFollowing = renumberChanges(state, line, targetIndent, number, sibling.delimiter, 1);
+      return {
+        head,
+        contentFrom: item.contentFrom,
+        deltaIndent: targetIndent - item.indent,
+        following: [...oldFollowing, ...newFollowing],
+      };
+    }
+
+    const marker = sibling && sibling.kind === 'bullet' ? sibling.marker : DEFAULT_BULLET_MARKER;
+    const head = ' '.repeat(targetIndent) + marker + ' ';
+    return {
+      head,
+      contentFrom: item.contentFrom,
+      deltaIndent: targetIndent - item.indent,
+      following: oldFollowing,
+    };
+  }
+
+  const marker = sibling && sibling.kind === 'bullet' ? sibling.marker : item.marker;
+  const task = item.isTask ? `[${item.taskChecked ? 'x' : ' '}] ` : '';
+  const head = ' '.repeat(targetIndent) + marker + ' ' + task;
+  return {
+    head,
+    contentFrom: item.contentFrom,
+    deltaIndent: targetIndent - item.indent,
+    following: [],
+  };
+}
+
+// 한 줄짜리 목록 항목을 한 단계 내어쓰기 위한 변경 명세를 계산한다.
+function planOutdentLine(state, line) {
+  const item = listItem(line.text);
+  if (!item) return null;
+  if (item.indent === 0) return { noop: true };
+
+  const targetIndent = resolveOutdentTarget(state, line, item);
+  const above = siblingToward(state, line, targetIndent, -1);
+  const below = above ? null : siblingToward(state, line, targetIndent, 1);
+  const sibling = above || below;
+
+  const oldFollowing =
+    item.kind === 'ordered'
+      ? renumberChanges(state, line, item.indent, item.number + 1, item.delimiter, -1)
+      : [];
+
+  const keepBullet = sibling ? sibling.kind === 'bullet' : item.kind === 'bullet';
+  if (keepBullet) {
+    const marker = sibling ? sibling.marker : item.kind === 'bullet' ? item.marker : DEFAULT_BULLET_MARKER;
+    const isEmptyContent = line.text.slice(item.contentFrom).trim() === '';
+    // 내용이 있는 체크목록을 Shift+Tab으로 올릴 때는 체크 상태를 잃지 않게 지키고,
+    // 빈 하위 항목에서 Enter/Shift+Tab으로 올라올 때는 합류할 상위 목록의 모양을 따른다.
+    let task = '';
+    if (!isEmptyContent) {
+      if (item.kind === 'bullet' && item.isTask) task = `[${item.taskChecked ? 'x' : ' '}] `;
+    } else if (sibling) {
+      if (sibling.isTask) task = '[ ] ';
+    } else if (item.kind === 'bullet' && item.isTask) {
+      task = '[ ] ';
+    }
+
+    const head = ' '.repeat(targetIndent) + marker + ' ' + task;
+    return {
+      head,
+      contentFrom: item.contentFrom,
+      deltaIndent: targetIndent - item.indent,
+      following: oldFollowing,
+    };
+  }
+
+  const number = above ? above.number + 1 : below ? below.number : 1;
+  const delimiter = sibling ? sibling.delimiter : item.kind === 'ordered' ? item.delimiter : DEFAULT_DELIMITER;
+  const head = ' '.repeat(targetIndent) + number + delimiter + ' ';
+  const newFollowing = renumberChanges(state, line, targetIndent, number, delimiter, 1);
+
+  return {
+    head,
+    contentFrom: item.contentFrom,
+    deltaIndent: targetIndent - item.indent,
+    following: [...oldFollowing, ...newFollowing],
+  };
+}
+
+// 선택 영역이 걸친 시작 줄과 끝 줄 번호를 구한다.
+// 줄 단위로 드래그하거나 Shift+Down으로 고르면 끝점이 다음 줄 맨 앞(col 0)에 놓이는데,
+// 그 줄까지 함께 밀리면 눈으로 고르지 않은 줄이 움직이므로 제외한다.
+function selectedLineSpan(state, range) {
+  const startLine = state.doc.lineAt(range.from);
+  const rawEndLine = state.doc.lineAt(range.to);
+  const endNumber =
+    !range.empty && range.to === rawEndLine.from && rawEndLine.number > startLine.number
+      ? rawEndLine.number - 1
+      : rawEndLine.number;
+  return { startNumber: startLine.number, endNumber, rawEndLine };
+}
+
+// 여러 줄을 골라 Tab / Shift+Tab을 눌렀을 때 목록 블록이면 줄마다 차례로 계산해 한 번에 반영한다.
+// 일반 문단이 섞여 있으면 false를 돌려줘 기본 블록 들여쓰기(indentWithTab)에 넘긴다.
+function shiftListLines(view, planFn) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const { startNumber, endNumber, rawEndLine } = selectedLineSpan(state, range);
+
+  if (startNumber === endNumber) {
+    const line = state.doc.line(startNumber);
+    const plan = planFn(state, line);
+    if (!plan) return false;
+    if (plan.noop) return true;
+    return replaceLineHead(view, line, plan.contentFrom, plan.head, plan.following);
+  }
+
+  // 고른 구간이 목록(및 그 안에 딸린 이어 쓴 줄)으로 이루어져 있는지 먼저 확인한다.
+  let hasListItem = false;
+  for (let n = startNumber; n <= endNumber; n += 1) {
+    const text = state.doc.line(n).text;
+    if (isBlankLine(text)) continue;
+    if (listItem(text)) {
+      hasListItem = true;
+      continue;
+    }
+    if (indentWidth(text) >= 2 && hasListItem) continue;
+    return false;
+  }
+  if (!hasListItem) return false;
+
+  let curState = state;
+  let composed = null;
+  let lastDeltaIndent = 0;
+
+  for (let n = startNumber; n <= endNumber; n += 1) {
+    const curLine = curState.doc.line(n);
+    if (isBlankLine(curLine.text)) continue;
+
+    const plan = planFn(curState, curLine);
+    if (plan) {
+      if (plan.noop) {
+        lastDeltaIndent = 0;
+        continue;
+      }
+      const stepChanges = [
+        { from: curLine.from, to: curLine.from + plan.contentFrom, insert: plan.head },
+        ...plan.following,
+      ];
+      const tr = curState.update({ changes: stepChanges });
+      composed = composed ? composed.compose(tr.changes) : tr.changes;
+      curState = tr.state;
+      lastDeltaIndent = plan.deltaIndent;
+    } else if (lastDeltaIndent !== 0) {
+      // Shift+Enter 등으로 항목 아래에 맞춰 적어 둔 이어 쓴 줄도 부모 항목과 같은 폭만큼 함께 옮긴다.
+      const lead = indentWidth(curLine.text);
+      const nextLead = Math.max(0, lead + lastDeltaIndent);
+      if (nextLead !== lead) {
+        const tr = curState.update({
+          changes: { from: curLine.from, to: curLine.from + lead, insert: ' '.repeat(nextLead) },
+        });
+        composed = composed ? composed.compose(tr.changes) : tr.changes;
+        curState = tr.state;
+      }
+    }
+  }
+
+  if (!composed) return true;
+
+  const toAssoc = !range.empty && range.to === rawEndLine.from && rawEndLine.number > startNumber ? -1 : 1;
+  const newFrom = composed.mapPos(range.from, -1);
+  const newTo = composed.mapPos(range.to, toAssoc);
+  const selection =
+    range.anchor <= range.head
+      ? EditorSelection.range(newFrom, newTo)
+      : EditorSelection.range(newTo, newFrom);
+
+  view.dispatch({
+    changes: composed,
+    selection,
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+  return true;
+}
+
+const indentListItem = (view) => shiftListLines(view, planIndentLine);
+const outdentListItem = (view) => shiftListLines(view, planOutdentLine);
+
+// Shift+Enter 등으로 들여써 놓은 줄이 위쪽 목록 항목에 딸린 본문인지 찾는다.
+// 앞 공백이 없는 일반 문단(lead < 2)은 이미 목록을 빠져나와 쓴 글이므로 건드리지 않는다.
+function enclosingListContext(state, line) {
+  const lead = indentWidth(line.text);
+  if (lead < 2) return null;
+  if (isTableRow(line.text) || blockquoteLine(line.text) || isThematicBreak(line.text)) return null;
+  if (/^ {0,3}#+\s/.test(line.text)) return null;
+
+  for (let n = line.number - 1; n >= 1; n -= 1) {
+    const prev = state.doc.line(n);
+    if (isBlankLine(prev.text)) return null;
+    if (isTableRow(prev.text) || blockquoteLine(prev.text) || isThematicBreak(prev.text)) return null;
+    if (/^ {0,3}#+\s/.test(prev.text)) return null;
+
+    const item = listItem(prev.text);
+    if (item) return lead >= item.indent + 2 ? { parentLine: prev, parentItem: item } : null;
+
+    if (indentWidth(prev.text) < 2) return null;
+  }
+
+  return null;
+}
+
+// 다음 줄에 놓을 목록 마커 문자열과 뒤따르는 번호 고침 목록을 만든다.
+function nextListContinuation(state, anchorLine, item) {
+  const indentStr = ' '.repeat(item.indent);
+  if (item.kind === 'bullet') {
+    return {
+      nextHead: indentStr + item.marker + ' ' + (item.isTask ? '[ ] ' : ''),
+      following: [],
+    };
+  }
+
+  const nextNumber = item.number + 1;
+  return {
+    nextHead: indentStr + nextNumber + item.delimiter + ' ',
+    following: renumberChanges(state, anchorLine, item.indent, nextNumber, item.delimiter, 1),
+  };
+}
+
+// Enter. 목록 줄에서 다음 항목 이어쓰기, 빈 하위 항목 한 단계 내어쓰기, 빈 최상위 항목 빠져나오기를 처리한다.
+function listNewline(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  if (state.doc.lineAt(range.anchor).number !== line.number) return false;
+
+  const selFrom = Math.min(range.anchor, range.head) - line.from;
+  const selTo = Math.max(range.anchor, range.head) - line.from;
+  const item = listItem(line.text);
+
+  if (item) {
+    const content = line.text.slice(item.contentFrom);
+    const selectedText = line.text.slice(selFrom, selTo);
+
+    // 내용이 비어 있는 목록 줄에서 Enter를 치면:
+    // 하위 항목은 한 단계 내어쓰고(예: '    - ' → '2. '), 최상위 항목은 마커를 지워 목록을 끝낸다.
+    if (content.trim() === '' && selectedText.trim() === '') {
+      if (item.indent > 0) return outdentListItem(view);
+
+      const following =
+        item.kind === 'ordered'
+          ? renumberChanges(state, line, item.indent, item.number + 1, item.delimiter, -1)
+          : [];
+      view.dispatch({
+        changes: [{ from: line.from, to: line.to, insert: '' }, ...following],
+        selection: { anchor: line.from },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      return true;
+    }
+
+    // 내용이 있는 줄의 맨 앞(마커 왼쪽)에 커서를 두고 친 Enter는 목록 위에 빈 줄을 넣으려는 동작이다.
+    if (selFrom <= item.indent && selTo <= item.indent) return false;
+
+    const { cutFrom, cutTo } = trimSplitBounds(line.text, item.contentFrom, selFrom, selTo);
+    const { nextHead, following } = nextListContinuation(state, line, item);
+    const insert = '\n' + nextHead;
+
+    view.dispatch({
+      changes: [{ from: line.from + cutFrom, to: line.from + cutTo, insert }, ...following],
+      selection: { anchor: line.from + cutFrom + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
+
+  // Shift+Enter로 내려 쓴 부연 설명 줄에서 Enter를 치면 부모 항목의 다음 번호/불릿을 이어 준다.
+  const enclosing = enclosingListContext(state, line);
+  if (!enclosing) return false;
+
+  if (line.text.trim() === '') {
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: '' },
+      selection: { anchor: line.from },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
+
+  const lead = indentWidth(line.text);
+  if (selFrom < lead) return false;
+
+  const { cutFrom, cutTo } = trimSplitBounds(line.text, lead, selFrom, selTo);
+  const { nextHead, following } = nextListContinuation(state, line, enclosing.parentItem);
+  const insert = '\n' + nextHead;
+
+  view.dispatch({
+    changes: [{ from: line.from + cutFrom, to: line.from + cutTo, insert }, ...following],
+    selection: { anchor: line.from + cutFrom + insert.length },
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+  return true;
+}
+
+// Shift+Enter. 새 번호나 불릿을 붙이지 않고 현재 항목 본문 시작 열에 맞춰 부드럽게 줄을 바꾼다.
+function listSoftNewline(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  if (state.doc.lineAt(range.anchor).number !== line.number) return false;
+
+  const selFrom = Math.min(range.anchor, range.head) - line.from;
+  const selTo = Math.max(range.anchor, range.head) - line.from;
+
+  const item = listItem(line.text);
+  if (item && selFrom >= item.contentFrom) {
+    const { cutFrom, cutTo } = trimSplitBounds(line.text, item.contentFrom, selFrom, selTo);
+    const insert = '\n' + ' '.repeat(item.contentFrom);
+    view.dispatch({
+      changes: { from: line.from + cutFrom, to: line.from + cutTo, insert },
+      selection: { anchor: line.from + cutFrom + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
+
+  const enclosing = enclosingListContext(state, line);
+  if (!enclosing) return false;
+
+  const lead = indentWidth(line.text);
+  if (selFrom < lead) return false;
+
+  const { cutFrom, cutTo } = trimSplitBounds(line.text, lead, selFrom, selTo);
+  const insert = '\n' + ' '.repeat(lead);
+  view.dispatch({
+    changes: { from: line.from + cutFrom, to: line.from + cutTo, insert },
+    selection: { anchor: line.from + cutFrom + insert.length },
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+  return true;
+}
+
+// Backspace. 목록 마커 직후에서 누르면 공백 잔여물 없이 마커 단위로 깔끔하게 지운다.
+// 체크목록('- [ ] ')은 첫 번에 체크박스('[ ] ')만 벗겨 일반 불릿('- ')으로 바꾸고, 한 번 더 누르면 불릿을 지운다.
+function listBackspace(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  const item = listItem(line.text);
+  if (!item) return false;
+
+  const offset = range.head - line.from;
+
+  // 들여쓴 목록의 마커 바로 앞('    |- 할일')에서 누르면 공백 한 칸만 깨뜨리는 대신 한 단계 내어쓴다.
+  // 커서는 마커 뒤로 넘기지 않고 새로 줄어든 들여쓰기 끝(마커 바로 앞)에 그대로 두어야 연속 Backspace로 계속 당길 수 있다.
+  if (item.indent > 0 && offset === item.indent) {
+    const plan = planOutdentLine(state, line);
+    if (!plan || plan.noop) return false;
+    const nextIndent = Math.max(0, item.indent + plan.deltaIndent);
+    view.dispatch({
+      changes: [{ from: line.from, to: line.from + plan.contentFrom, insert: plan.head }, ...plan.following],
+      selection: { anchor: line.from + nextIndent },
+      scrollIntoView: true,
+      userEvent: 'delete',
+    });
+    return true;
+  }
+
+  if (item.kind === 'bullet' && item.isTask && offset > item.bulletFrom && offset <= item.contentFrom) {
+    view.dispatch({
+      changes: { from: line.from + item.bulletFrom, to: line.from + item.contentFrom, insert: '' },
+      selection: { anchor: line.from + item.bulletFrom },
+      scrollIntoView: true,
+      userEvent: 'delete',
+    });
+    return true;
+  }
+
+  // 마커 기호 뒤 공백 구간('12. |할일', '- |할일')에서만 마커를 통째로 지운다.
+  // '1|2. 할일'이나 '12|. 할일'처럼 숫자를 직접 고치려는 자리에서는 기본 한 글자 지우기에 맡긴다.
+  if (offset > item.markerEnd && offset <= item.contentFrom) {
+    const following =
+      item.kind === 'ordered'
+        ? renumberChanges(state, line, item.indent, item.number + 1, item.delimiter, -1)
+        : [];
+    view.dispatch({
+      changes: [{ from: line.from + item.indent, to: line.from + item.contentFrom, insert: '' }, ...following],
+      selection: { anchor: line.from + item.indent },
+      scrollIntoView: true,
+      userEvent: 'delete',
+    });
+    return true;
+  }
+
+  return false;
+}
+
+// 인용문('> ')에서의 Enter와 Backspace.
+// 빈 '> ' 줄에서는 Enter 한 번으로 곧장 인용문을 빠져나오게 한다.
+function blockquoteNewline(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  if (state.doc.lineAt(range.anchor).number !== line.number) return false;
+
+  const quote = blockquoteLine(line.text);
+  if (!quote) return false;
+
+  const selFrom = Math.min(range.anchor, range.head) - line.from;
+  const selTo = Math.max(range.anchor, range.head) - line.from;
+  const content = line.text.slice(quote.contentFrom);
+
+  if (content.trim() === '' && line.text.slice(selFrom, selTo).trim() === '') {
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: '' },
+      selection: { anchor: line.from },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
+
+  if (selFrom <= quote.indent && selTo <= quote.indent) return false;
+
+  const { cutFrom, cutTo } = trimSplitBounds(line.text, quote.contentFrom, selFrom, selTo);
+  const insert = '\n' + quote.prefix;
+  view.dispatch({
+    changes: { from: line.from + cutFrom, to: line.from + cutTo, insert },
+    selection: { anchor: line.from + cutFrom + insert.length },
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+  return true;
+}
+
+function blockquoteBackspace(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  const quote = blockquoteLine(line.text);
+  if (!quote) return false;
+
+  const offset = range.head - line.from;
+  if (offset > quote.markerEnd && offset <= quote.contentFrom) {
+    view.dispatch({
+      changes: { from: line.from + quote.indent, to: line.from + quote.contentFrom, insert: '' },
+      selection: { anchor: line.from + quote.indent },
+      scrollIntoView: true,
+      userEvent: 'delete',
+    });
+    return true;
+  }
+
+  return false;
+}
+
+// 줄 앞 들여쓰기 공백 끝에 서 있을 때 Backspace를 누르면 한 칸씩 네 번 지우지 않고
+// 들여쓰기 단위(최대 4칸)만큼 한 번에 당긴다.
+function indentBackspace(view) {
+  if (view.composing) return false;
+
+  const { state } = view;
+  if (state.selection.ranges.length > 1) return false;
+
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  if (isInFencedCode(state, range.head)) return false;
+
+  const line = state.doc.lineAt(range.head);
+  const offset = range.head - line.from;
+  if (offset === 0 || offset !== indentWidth(line.text)) return false;
+
+  const step = ((offset - 1) % INDENT.length) + 1;
+  view.dispatch({
+    changes: { from: range.head - step, to: range.head, insert: '' },
+    selection: { anchor: range.head - step },
+    scrollIntoView: true,
+    userEvent: 'delete',
+  });
+  return true;
+}
+
+// Ctrl+D(현재 줄 지우기). 번호 목록 한 줄을 지울 때는 뒤따르는 번호도 함께 당겨 순서를 유지한다.
+function deleteLineInEditor(view) {
+  const { state } = view;
+  if (state.selection.ranges.length === 1 && !isInFencedCode(state, state.selection.main.head)) {
+    const range = state.selection.main;
+    const line = state.doc.lineAt(range.head);
+    if (state.doc.lineAt(range.anchor).number === line.number) {
+      const item = orderedItem(line.text);
+      if (item) {
+        const following = renumberChanges(state, line, item.indent, item.number + 1, item.delimiter, -1);
+        if (following.length > 0) {
+          const col = range.head - line.from;
+          const hasNext = line.number < state.doc.lines;
+          const delFrom = hasNext ? line.from : Math.max(0, line.from - 1);
+          const delTo = hasNext ? line.to + 1 : line.to;
+
+          const tr = state.update({
+            changes: [{ from: delFrom, to: delTo, insert: '' }, ...following],
+          });
+          const targetLineNumber = Math.min(line.number, tr.state.doc.lines);
+          const targetLine = tr.state.doc.line(targetLineNumber);
+          const cursor = targetLine.from + Math.min(col, targetLine.length);
+
+          view.dispatch({
+            changes: tr.changes,
+            selection: { anchor: cursor },
+            scrollIntoView: true,
+            userEvent: 'delete',
+          });
+          return true;
+        }
+      }
+    }
+  }
+  return deleteLine(view);
 }
 
 // 앱 색과 글꼴을 따르게 한다. CSS 변수를 그대로 쓰므로 다크 모드도 함께 따라온다.
@@ -501,21 +1110,25 @@ export function createEditor(parent, options = {}) {
     highlightActiveLine(),
     // Tab을 편집기가 가져간다. 묶어 두지 않으면 CodeMirror 기본대로 포커스가 밖으로 빠져나간다.
     indentUnit.of(INDENT),
-    // 표와 목록에서는 Tab과 Enter를 여기서 먼저 잡는다. 둘 다 아니면 false를 돌려주므로
-    // 뒤따르는 기본 동작(indentWithTab의 들여쓰기, defaultKeymap의 줄바꿈)이 그대로 산다.
+    // 표·목록·인용문에서는 Tab, Enter, Shift+Enter, Backspace를 여기서 먼저 잡는다.
+    // 해당하지 않으면 false를 돌려주므로 뒤따르는 기본 동작(indentWithTab, defaultKeymap)이 그대로 산다.
     // 표를 목록보다 앞에 두는 이유는 표 안의 Tab이 칸 이동이어야 하기 때문이다.
-    // Ctrl+D는 커서가 있는 줄을 통째로 지운다. 여러 줄을 골라 두었다면 그 줄들이 함께 지워진다.
-    // searchKeymap에도 Mod-d(같은 낱말 고르기)가 있지만, 이 keymap이 앞에 놓여 있어 여기가 먼저 잡는다.
     keymap.of([
       { key: 'Tab', run: tableNextCell },
       { key: 'Shift-Tab', run: tablePrevCell },
-      { key: 'Tab', run: indentAsBullet },
+      { key: 'Tab', run: indentListItem },
       { key: 'Shift-Tab', run: outdentListItem },
       { key: 'Enter', run: tableNewRow },
+      { key: 'Enter', run: listNewline },
+      { key: 'Enter', run: blockquoteNewline },
+      { key: 'Shift-Enter', run: listSoftNewline },
+      { key: 'Backspace', run: listBackspace },
+      { key: 'Backspace', run: blockquoteBackspace },
+      { key: 'Backspace', run: indentBackspace },
       { key: 'Mod-Enter', run: tableNewRow },
       indentWithTab,
       { key: 'Mod-b', run: toggleBold },
-      { key: 'Mod-d', run: deleteLine },
+      { key: 'Mod-d', run: deleteLineInEditor },
     ]),
     // 메모 안에서 찾기(Ctrl+F). 목록 패널의 검색은 "메모 찾기"이고 이쪽은 "메모 안에서 찾기"다.
     // 긴 메모에서는 이것이 없으면 눈으로 훑는 수밖에 없다.
@@ -526,9 +1139,9 @@ export function createEditor(parent, options = {}) {
     // SetextHeading을 뺀다. 이 문법은 앞 줄에 텍스트가 있고 다음 줄이 --- 이면
     // 앞 줄을 제목으로 만든다. 구분선으로 ---를 긋는 일이 훨씬 잦은데
     // 그때마다 윗줄이 제목으로 튀어 버려서 메모에는 방해만 된다.
-    // base를 markdownLanguage로 두면 GFM(표·취소선·체크목록·자동링크)까지 해석한다.
-    // 기본값인 commonmark에는 이것들이 없어서, 표를 써도 파이프가 섞인 문단으로만 읽혔다.
-    markdown({ base: markdownLanguage, extensions: [{ remove: ['SetextHeading'] }] }),
+    // addKeymap을 꺼서 @codemirror/lang-markdown의 Prec.high 기본 키맵이 위 목록·인용 처리를
+    // 가로채지 못하게 한다.
+    markdown({ base: markdownLanguage, addKeymap: false, extensions: [{ remove: ['SetextHeading'] }] }),
     syntaxHighlighting(markdownHighlight),
     EditorView.lineWrapping,
     // 맞춤법 검사를 끈다. Electron은 기본으로 켜 두는데(webPreferences.spellcheck 기본 true),

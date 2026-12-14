@@ -14,15 +14,11 @@ const EDITOR = {
   NAVIGATE: 'editor:navigate',
   HIDE: 'editor:hide',
   NEW: 'editor:new',
-  TOGGLE_PIN: 'editor:toggle-pin',
-  TOGGLE_FAVORITE: 'editor:toggle-favorite',
   OPEN_FOLDER: 'editor:open-folder',
-  OPEN_STORAGE: 'editor:open-storage',
+  OPEN_SETTINGS: 'editor:open-settings',
   PREVIEW: 'editor:preview',
   // 메인이 편집 창에 알리는 것
-  PIN: 'editor:pin',
   SHORTCUTS: 'editor:shortcuts',
-  STORAGE: 'editor:storage',
 };
 
 // 메모 하나의 내용과 상태. 전부 메인이 편집 창에 알리는 방향이다.
@@ -45,13 +41,14 @@ const LIST = {
   DATA: 'list:data',
 };
 
-// 단축키 설정 창.
+// 통합 환경 설정 창(저장 위치 · 단축키 · AI 연결).
 const SETTINGS = {
   READY: 'settings:ready',
   SAVE: 'settings:save',
   CLEAR_NOTE_SHORTCUT: 'settings:clear-note-shortcut',
   CLOSE: 'settings:close',
   DATA: 'settings:data',
+  SELECT_TAB: 'settings:select-tab',
 };
 
 // 편집 창 안의 AI 대화 팝업.
@@ -77,12 +74,13 @@ const AI_SETTINGS = {
   DATA: 'ai-settings:data',
 };
 
-// 별도 저장 위치(로컬 / 원노트) 설정 창.
+// 저장 위치 설정(통합 설정 창 내 탭).
 const STORAGE = {
   READY: 'storage:ready',
   PICK_DIR: 'storage:pick-dir',
   INSPECT: 'storage:inspect',
   SAVE: 'storage:save',
+  OPEN_ACTIVE_DIR: 'storage:open-active-dir',
   CLOSE: 'storage:close',
   DATA: 'storage:data',
 };

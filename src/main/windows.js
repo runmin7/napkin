@@ -4,11 +4,10 @@
 // 그것을 담을 창만 다룬다. 창 안에서 벌어진 일(포커스를 잃었다, 닫힌다)을 세션에 알려야
 // 할 때는 부팅할 때 꽂아 준 hooks를 부른다. 그러지 않으면 창과 세션이 서로를 알아야 한다.
 
-const { app, BrowserWindow, nativeImage, screen, shell, dialog } = require('electron');
-const fs = require('fs');
+const { app, BrowserWindow, nativeImage, screen, shell } = require('electron');
 const { settings, saveSettings } = require('./settings-store');
-const { PRELOAD_PATH, rendererFile, assetFile, docFile } = require('./paths');
-const { EDITOR, SETTINGS, AI_SETTINGS, STORAGE } = require('../../shared/channels');
+const { PRELOAD_PATH, rendererFile, assetFile } = require('./paths');
+const { SETTINGS, AI_SETTINGS, STORAGE } = require('../../shared/channels');
 
 // 목록 패널 너비. 목록은 늘 붙어 있으므로 창을 만들 때 더하고, 창 크기를 기록할 때 뺀다.
 // renderer/css/editor.css의 .side-list width와 반드시 같아야 한다. 어긋나면 편집 영역이 밀린다.
@@ -20,9 +19,7 @@ const TITLEBAR_GRIP = 40;
 
 let editorWin = null;
 let settingsWin = null;
-let aiSettingsWin = null;
-let storageWin = null;
-let helpWin = null;
+let pendingSettingsTab = 'storage';
 let isQuitting = false;
 let trayAvailable = true;
 
@@ -131,7 +128,6 @@ function createEditor() {
       // 쓸 수 없는 좌표는 넘기지 않는다. 비워 두면 Electron이 화면 가운데에 놓는다.
       x,
       y: spot ? spot.y : undefined,
-      alwaysOnTop: settings.alwaysOnTop,
       minWidth: MIN_EDITOR_WIDTH + PANEL_WIDTH,
       minHeight: MIN_EDITOR_HEIGHT,
       title: '빠른 메모',
@@ -224,27 +220,16 @@ function toggleEditor({ requireFocus = true } = {}) {
   showEditor();
 }
 
-// 다른 창 위에 계속 떠 있게 한다. 메모를 보면서 다른 작업을 할 때 쓴다.
-function toggleAlwaysOnTop() {
-  settings.alwaysOnTop = !settings.alwaysOnTop;
-  saveSettings();
 
-  for (const win of [editorWin, settingsWin, aiSettingsWin, storageWin, helpWin]) {
-    if (alive(win)) win.setAlwaysOnTop(settings.alwaysOnTop);
-  }
-  sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
-}
-
-
-/* ---------------------------------------------------------------- 딸린 창 */
+/* ---------------------------------------------------------------- 통합 환경 설정 창 */
 
 function createChildWindow(file, opts) {
   const win = new BrowserWindow(
     windowOptions({
       width: opts.width,
       height: opts.height,
-      // 편집 창을 위에 고정해 두었다면 설정 창이 그 뒤로 숨지 않게 함께 올린다.
-      alwaysOnTop: settings.alwaysOnTop,
+      minWidth: opts.minWidth,
+      minHeight: opts.minHeight,
       title: opts.title,
       backgroundColor: '#fdfcf7',
       webPreferences: { preload: PRELOAD_PATH },
@@ -255,13 +240,26 @@ function createChildWindow(file, opts) {
   return win;
 }
 
-function openSettingsWindow() {
+function settingsWindow() {
+  return alive(settingsWin) ? settingsWin : null;
+}
+
+function openSettingsWindow(tab = 'storage') {
+  pendingSettingsTab = tab || 'storage';
   if (alive(settingsWin)) {
+    if (settingsWin.isMinimized()) settingsWin.restore();
     settingsWin.show();
     settingsWin.focus();
+    settingsWin.webContents.send(SETTINGS.SELECT_TAB, pendingSettingsTab);
     return;
   }
-  settingsWin = createChildWindow('settings.html', { width: 480, height: 560, title: '단축키 설정' });
+  settingsWin = createChildWindow('settings.html', {
+    width: 700,
+    height: 695,
+    minWidth: 600,
+    minHeight: 500,
+    title: '환경 설정',
+  });
   settingsWin.on('closed', () => {
     settingsWin = null;
   });
@@ -281,117 +279,18 @@ function sendToSettings(payload) {
   if (alive(settingsWin)) settingsWin.webContents.send(SETTINGS.DATA, payload);
 }
 
-function openAiSettingsWindow() {
-  if (alive(aiSettingsWin)) {
-    aiSettingsWin.show();
-    aiSettingsWin.focus();
-    return;
-  }
-  aiSettingsWin = createChildWindow('ai-settings.html', { width: 500, height: 610, title: 'AI 설정' });
-  aiSettingsWin.on('closed', () => {
-    aiSettingsWin = null;
-  });
-}
-
-function closeAiSettingsWindow() {
-  if (alive(aiSettingsWin)) aiSettingsWin.close();
-}
-
-function hasAiSettingsWindow() {
-  return alive(aiSettingsWin);
-}
-
 function sendToAiSettings(payload) {
-  if (alive(aiSettingsWin)) aiSettingsWin.webContents.send(AI_SETTINGS.DATA, payload);
-}
-
-function storageWindow() {
-  return alive(storageWin) ? storageWin : null;
-}
-
-function openStorageWindow() {
-  if (alive(storageWin)) {
-    storageWin.show();
-    storageWin.focus();
-    return;
-  }
-  storageWin = createChildWindow('storage.html', { width: 520, height: 550, title: '저장 위치 설정' });
-  storageWin.on('closed', () => {
-    storageWin = null;
-  });
-}
-
-function closeStorageWindow() {
-  if (alive(storageWin)) storageWin.close();
-}
-
-function hasStorageWindow() {
-  return alive(storageWin);
+  if (alive(settingsWin)) settingsWin.webContents.send(AI_SETTINGS.DATA, payload);
 }
 
 function sendToStorage(payload) {
-  if (alive(storageWin)) storageWin.webContents.send(STORAGE.DATA, payload);
+  if (alive(settingsWin)) settingsWin.webContents.send(STORAGE.DATA, payload);
 }
 
-// 사용 설명서는 브라우저에 맡기지 않고 앱 안에서 연다.
-// 나중에 exe로 묶으면 문서가 패키지 안으로 들어가 외부 프로그램은 열 수 없게 되지만,
-// 앱이 직접 띄우면 그때도 경로가 그대로 유효하다.
-// 문서 창은 하나를 돌려 쓴다. 사용법과 개발 문서를 나란히 볼 일은 없고,
-// 창이 여러 개로 늘어나는 것이 이 앱의 성격과 맞지 않는다.
-function openDocWindow(fileName, fallbackTitle) {
-  const target = docFile(fileName);
-  if (!fs.existsSync(target)) {
-    dialog.showMessageBox({
-      type: 'warning',
-      title: '문서를 찾지 못했습니다',
-      message: `${fallbackTitle} 파일이 없습니다.`,
-      detail: `${target}\n\n파일이 지워졌거나 옮겨진 것 같습니다.`,
-    });
-    return;
+function flushPendingSettingsTab() {
+  if (alive(settingsWin) && pendingSettingsTab) {
+    settingsWin.webContents.send(SETTINGS.SELECT_TAB, pendingSettingsTab);
   }
-
-  if (alive(helpWin)) {
-    if (helpWin.isMinimized()) helpWin.restore();
-    helpWin.loadFile(target);
-    helpWin.show();
-    helpWin.focus();
-    return;
-  }
-
-  helpWin = new BrowserWindow(
-    windowOptions({
-      width: 880,
-      height: 780,
-      minWidth: 420,
-      minHeight: 320,
-      title: fallbackTitle,
-      backgroundColor: '#fcfbf8',
-      // 문서를 읽는 창이라 맞춤법 검사가 필요 없다. 기본값이 true라 꺼 준다.
-      // 여기에는 preload를 붙이지 않는다. 문서는 앱에 요청할 일이 없다.
-      webPreferences: { spellcheck: false },
-    })
-  );
-  helpWin.setMenu(null);
-  helpWin.loadFile(target);
-
-  // 문서 안의 링크는 이 창을 덮어쓰지 않고 기본 브라우저로 보낸다.
-  helpWin.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  helpWin.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
-    event.preventDefault();
-    // 키 처리 도중에 창을 없애지 않도록 한 박자 미룬다.
-    setImmediate(() => {
-      if (alive(helpWin)) helpWin.close();
-    });
-  });
-
-  helpWin.on('closed', () => {
-    helpWin = null;
-  });
 }
 
 module.exports = {
@@ -409,20 +308,16 @@ module.exports = {
   toggleEditor,
   rememberBounds,
   flushBounds,
-  toggleAlwaysOnTop,
 
+  settingsWindow,
   openSettingsWindow,
   closeSettingsWindow,
   hasSettingsWindow,
   sendToSettings,
-  openAiSettingsWindow,
-  closeAiSettingsWindow,
-  hasAiSettingsWindow,
+  hasAiSettingsWindow: hasSettingsWindow,
   sendToAiSettings,
-  storageWindow,
-  openStorageWindow,
-  closeStorageWindow,
-  hasStorageWindow,
+  storageWindow: settingsWindow,
+  hasStorageWindow: hasSettingsWindow,
   sendToStorage,
-  openDocWindow,
+  flushPendingSettingsTab,
 };

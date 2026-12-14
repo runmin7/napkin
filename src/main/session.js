@@ -328,7 +328,6 @@ function search(query) {
 
 /* ---------------------------------------------------------------- 즐겨찾기 */
 
-// 목록의 별과 편집 창의 별이 같은 일을 한다. 어느 쪽에서 눌러도 여기로 모인다.
 function toggleFavorite(id) {
   if (!isNoteId(id)) return;
   const at = settings.favorites.indexOf(id);
@@ -339,17 +338,6 @@ function toggleFavorite(id) {
   navOrder = null;
   refreshList();
   sendEditorMeta(id);
-}
-
-// 쓰던 메모를 그 자리에서 즐겨찾기에 넣는다. 목록에서 그 줄을 찾아 별을 누를 필요 없이,
-// "이건 남겨 둬야겠다" 싶은 순간에 바로 누르는 용도다.
-// 즐겨찾기는 파일 이름으로 기억하므로 아직 저장 전인 새 메모라면 지금 저장해 이름을 확정한다.
-function toggleCurrentFavorite() {
-  const id = flushDraft();
-  if (id === null) return 'empty';
-  if (!noteExists(id)) return 'failed';
-  toggleFavorite(id);
-  return 'ok';
 }
 
 /* ---------------------------------------------------------------- 조회 전용 */
@@ -382,21 +370,25 @@ function openNotesFolder() {
   shell.openPath(getNotesDir());
 }
 
-/* ---------------------------------------------------------------- 딸린 창 */
+/* ---------------------------------------------------------------- 환경 설정 창 */
 
-function openSettings() {
+function openSettings(tab = 'storage') {
   flushDraft();
-  windows.openSettingsWindow();
+  windows.openSettingsWindow(tab);
 }
 
 function openAiSettings() {
-  flushDraft();
-  windows.openAiSettingsWindow();
+  openSettings('ai');
 }
 
 function openStorage() {
-  flushDraft();
-  windows.openStorageWindow();
+  openSettings('storage');
+}
+
+function openActiveStorageFolder() {
+  const dir = getStorageConfig().activeDir;
+  ensureDirs();
+  shell.openPath(dir);
 }
 
 // 지금 보고 있는 내용을 렌더링해 돌려준다. 띄우는 일은 편집 창이 한다 — 여기는 창을 모른다.
@@ -799,23 +791,13 @@ async function testAndRecordAiConnection({ provider, command, model } = {}) {
   };
 }
 
-/* ---------------------------------------------------------------- 저장 위치(로컬 / 원노트) 설정 */
-
-function storageSummary() {
-  const cfg = getStorageConfig();
-  return {
-    mode: cfg.mode,
-    label: cfg.mode === 'onenote' ? '원노트' : '로컬',
-    activeDir: cfg.activeDir,
-  };
-}
+/* ---------------------------------------------------------------- 저장 위치 설정 */
 
 function storagePayload() {
   const cfg = getStorageConfig();
   return {
     ...cfg,
-    localInfo: inspectStorageDir(cfg.effectiveLocalPath),
-    onenoteInfo: inspectStorageDir(cfg.onenotePath),
+    activeInfo: inspectStorageDir(cfg.activeDir),
   };
 }
 
@@ -845,20 +827,15 @@ async function pickStorageDirectory(initialPath) {
 }
 
 function inspectStoragePath(targetPath) {
-  const normalized = normalizeStorageDir(targetPath);
+  const normalized = normalizeStorageDir(targetPath) || LOCAL_DEFAULT_DIR;
   return inspectStorageDir(normalized);
 }
 
 function saveAndSwitchStorage(next = {}) {
-  const mode = next.mode === 'onenote' ? 'onenote' : 'local';
-  const localPath = normalizeStorageDir(next.localPath);
-  const onenotePath = normalizeStorageDir(next.onenotePath);
+  const raw = typeof next === 'string' ? next : next && next.customPath;
+  const customPath = normalizeStorageDir(raw);
+  const targetRoot = customPath || LOCAL_DEFAULT_DIR;
 
-  if (mode === 'onenote' && !onenotePath) {
-    return { ok: false, reason: '원노트(클라우드) 모드를 사용하려면 폴더 경로를 지정해 주세요.' };
-  }
-
-  const targetRoot = mode === 'onenote' ? onenotePath : localPath || LOCAL_DEFAULT_DIR;
   try {
     fs.mkdirSync(path.join(targetRoot, 'notes'), { recursive: true });
     fs.mkdirSync(path.join(targetRoot, 'ai-chats'), { recursive: true });
@@ -871,10 +848,10 @@ function saveAndSwitchStorage(next = {}) {
 
   flushDraft();
   if (!mayReplaceDraft()) {
-    return { ok: false, reason: '현재 메모의 미저장 변경사항이 있어 경로 전환을 취소했습니다.' };
+    return { ok: false, reason: '현재 메모의 미저장 변경사항이 있어 경로 변경을 취소했습니다.' };
   }
 
-  const writeErr = saveStorageConfig({ mode, localPath, onenotePath });
+  const writeErr = saveStorageConfig({ customPath });
   if (writeErr) return { ok: false, reason: writeErr };
 
   ensureDirs();
@@ -888,7 +865,7 @@ function saveAndSwitchStorage(next = {}) {
   applyShortcuts();
   navOrder = null;
 
-  // 새 저장소 폴더의 최근 메모(또는 빈 새 메모)를 편집기에 실어 보낸다.
+  // 새 저장 폴더의 최근 메모(또는 빈 새 메모)를 편집기에 실어 보낸다.
   let nextId = null;
   if (noteExists(settings.lastNote)) {
     nextId = settings.lastNote;
@@ -902,9 +879,7 @@ function saveAndSwitchStorage(next = {}) {
 
   sendEditorLoad();
   refreshList();
-  windows.sendToEditor(EDITOR.PIN, settings.alwaysOnTop);
   windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
-  windows.sendToEditor(EDITOR.STORAGE, storageSummary());
   windows.sendToEditor(AI.CONFIG, aiConfigSummary());
   refreshSettingsWindow();
   refreshAiSettingsWindow();
@@ -913,7 +888,6 @@ function saveAndSwitchStorage(next = {}) {
   return {
     ok: true,
     payload: storagePayload(),
-    summary: storageSummary(),
   };
 }
 
@@ -940,13 +914,13 @@ module.exports = {
 
   // 즐겨찾기
   toggleFavorite,
-  toggleCurrentFavorite,
 
   // 조회 전용
   toggleViewOnly,
 
   // 폴더
   openNotesFolder,
+  openActiveStorageFolder,
 
   // 딸린 창과 렌더링
   openSettings,
@@ -961,7 +935,6 @@ module.exports = {
   saveGlobalShortcuts,
 
   // 저장 위치 설정
-  storageSummary,
   storagePayload,
   refreshStorageWindow,
   pickStorageDirectory,

@@ -247,6 +247,7 @@ export function createNotePanel() {
 
     add('열기', () => open(note.id));
     separator();
+    add(note.favorite ? '즐겨찾기 해제' : '즐겨찾기', () => api.list.toggleFavorite(note.id));
     // "열 때"가 들어가야 지금 여는 것이 아니라 다음부터 여는 방식을 정하는 것임이 드러난다.
     add(note.viewOnly ? '조회 전용 해제' : '열 때 조회 전용으로', () => api.list.toggleViewOnly(note.id));
     separator();

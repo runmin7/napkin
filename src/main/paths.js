@@ -1,8 +1,8 @@
 // 앱이 건드리는 모든 경로가 여기서 나온다.
 //
-// 어디를 저장소로 쓸지(로컬 기본/변경 경로 vs 원노트·클라우드 지정 경로)를 담은
-// storage-config.json 자체와 AI 임시 실행 폴더(ai-workdir)는 늘 로컬 AppData에 고정해 두고,
-// 실제 메모(notes)·AI 대화(ai-chats)·설정(settings.json)은 선택된 저장소 폴더를 동적으로 가리킨다.
+// 어디를 데이터 폴더로 쓸지를 담은 storage-config.json 자체와 AI 임시 실행 폴더(ai-workdir)는
+// 늘 로컬 AppData에 고정해 두고, 실제 메모(notes)·AI 대화(ai-chats)·설정(settings.json)은
+// 지정된 저장 폴더(비워 두면 기본 로컬 AppData 폴더)를 동적으로 가리킨다.
 
 const { app } = require('electron');
 const path = require('path');
@@ -17,12 +17,8 @@ const STORAGE_CONFIG_PATH = path.join(LOCAL_DEFAULT_DIR, 'storage-config.json');
 const AI_WORKDIR = path.join(LOCAL_DEFAULT_DIR, 'ai-workdir');
 
 const DEFAULT_STORAGE_CONFIG = {
-  // 'local' | 'onenote'
-  mode: 'local',
-  // 비워 두면 LOCAL_DEFAULT_DIR을 쓰고, 직접 적으면 그 로컬 경로를 쓴다.
-  localPath: '',
-  // 원노트(OneDrive 등) 모드에서 쓸 지정 경로.
-  onenotePath: '',
+  // 비워 두면 LOCAL_DEFAULT_DIR을 쓰고, 직접 적으면 그 경로(로컬 폴더·OneDrive 등)를 쓴다.
+  customPath: '',
 };
 
 const storageConfig = { ...DEFAULT_STORAGE_CONFIG };
@@ -45,60 +41,58 @@ function normalizeStorageDir(rawPath) {
   return cleaned;
 }
 
+function isSamePath(a, b) {
+  if (!a || !b) return false;
+  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+}
+
 function loadStorageConfig() {
   fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
   try {
     if (fs.existsSync(STORAGE_CONFIG_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(STORAGE_CONFIG_PATH, 'utf8'));
       if (parsed && typeof parsed === 'object') {
-        const mode = parsed.mode === 'onenote' ? 'onenote' : 'local';
-        const localPath = normalizeStorageDir(parsed.localPath);
-        const onenotePath = normalizeStorageDir(parsed.onenotePath);
-        Object.assign(storageConfig, {
-          mode: mode === 'onenote' && !onenotePath ? 'local' : mode,
-          localPath,
-          onenotePath,
-        });
+        // 이전 형식(mode / localPath / onenotePath)으로 저장된 파일도 매끄럽게 읽어들인다.
+        let raw = typeof parsed.customPath === 'string' ? parsed.customPath : '';
+        if (!raw && parsed.mode === 'onenote' && typeof parsed.onenotePath === 'string') {
+          raw = parsed.onenotePath;
+        } else if (!raw && typeof parsed.localPath === 'string') {
+          raw = parsed.localPath;
+        }
+        const normalized = normalizeStorageDir(raw);
+        storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
         return;
       }
     }
   } catch (err) {
-    console.warn('저장 위치 설정을 읽지 못해 기본 로컬 경로로 시작합니다:', err.message);
+    console.warn('저장 위치 설정을 읽지 못해 기본 경로로 시작합니다:', err.message);
   }
   Object.assign(storageConfig, DEFAULT_STORAGE_CONFIG);
 }
 
 function saveStorageConfig(next) {
-  const mode = next && next.mode === 'onenote' ? 'onenote' : 'local';
-  const localPath = normalizeStorageDir(next && next.localPath);
-  const onenotePath = normalizeStorageDir(next && next.onenotePath);
-
-  Object.assign(storageConfig, {
-    mode: mode === 'onenote' && !onenotePath ? 'local' : mode,
-    localPath,
-    onenotePath,
-  });
+  const raw = typeof next === 'string' ? next : next && next.customPath;
+  const normalized = normalizeStorageDir(raw);
+  storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
 
   fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
   return writeAtomic(STORAGE_CONFIG_PATH, JSON.stringify(storageConfig, null, 2), '저장 위치 설정 저장 실패');
 }
 
 function getStorageConfig() {
+  const activeDir = getDataDir();
   return {
-    ...storageConfig,
-    defaultLocalPath: LOCAL_DEFAULT_DIR,
-    effectiveLocalPath: storageConfig.localPath || LOCAL_DEFAULT_DIR,
-    activeDir: getDataDir(),
+    customPath: storageConfig.customPath,
+    defaultPath: LOCAL_DEFAULT_DIR,
+    activeDir,
+    isDefault: !storageConfig.customPath,
   };
 }
 
 /* ---------------------------------------------------------------- 동적 데이터 경로 */
 
 function getDataDir() {
-  if (storageConfig.mode === 'onenote' && storageConfig.onenotePath) {
-    return storageConfig.onenotePath;
-  }
-  return storageConfig.localPath || LOCAL_DEFAULT_DIR;
+  return storageConfig.customPath || LOCAL_DEFAULT_DIR;
 }
 
 function getNotesDir() {
@@ -106,7 +100,11 @@ function getNotesDir() {
 }
 
 function getAiChatsDir() {
-  return path.join(getDataDir(), 'ai-chats');
+  return path.join(getAiChatsRoot(), 'ai-chats');
+}
+
+function getAiChatsRoot() {
+  return getDataDir();
 }
 
 function getSettingsPath() {

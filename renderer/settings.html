@@ -6,44 +6,358 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
     />
-    <title>단축키 설정</title>
+    <title>환경 설정</title>
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/common.css" />
     <link rel="stylesheet" href="css/capture.css" />
     <link rel="stylesheet" href="css/settings.css" />
   </head>
   <body>
-    <div class="pane">
-      <div class="pane-body">
-        <div class="group-label">기본 단축키</div>
-
-        <div class="field">
-          <div class="field-label">창 보이기 / 숨기기</div>
-          <button type="button" class="keyslot" data-key="toggleWindow" data-scope="global">
-            <span class="value"></span><span class="change">클릭 후 키 입력</span>
-          </button>
+    <div class="settings-layout">
+      <aside class="settings-sidebar" aria-label="설정 항목">
+        <div class="sidebar-brand">
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M6.7 1.7h2.6l.35 1.55a5.1 5.1 0 0 1 1.15.67l1.5-.5 1.3 2.25-1.15 1.05c.08.42.08.86 0 1.28l1.15 1.05-1.3 2.25-1.5-.5a5.1 5.1 0 0 1-1.15.67l-.35 1.55H6.7l-.35-1.55a5.1 5.1 0 0 1-1.15-.67l-1.5.5-1.3-2.25 1.15-1.05a4.6 4.6 0 0 1 0-1.28L2.4 5.67l1.3-2.25 1.5.5c.35-.28.74-.5 1.15-.67L6.7 1.7z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.25"
+              stroke-linejoin="round"
+            />
+            <circle cx="8" cy="7.37" r="1.85" fill="none" stroke="currentColor" stroke-width="1.25" />
+          </svg>
+          <span>환경 설정</span>
         </div>
 
-        <div class="field">
-          <div class="field-label">AI 대화 열기 / 닫기</div>
-          <button type="button" class="keyslot" data-key="toggleAi" data-scope="window">
-            <span class="value"></span><span class="change">클릭 후 키 입력</span>
+        <nav class="nav-list" role="tablist" aria-label="설정 카테고리">
+          <button
+            type="button"
+            class="nav-item active"
+            role="tab"
+            aria-selected="true"
+            data-tab="storage"
+          >
+            <svg class="nav-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M1.6 12.6v-9a.9.9 0 0 1 .9-.9h3.3l1.4 1.7h6.3a.9.9 0 0 1 .9.9v7.3a.9.9 0 0 1-.9.9H2.5a.9.9 0 0 1-.9-.9z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.3"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="nav-text">
+              <strong class="nav-title">저장 위치</strong>
+              <span class="nav-sub">보관 폴더 · 동기화</span>
+            </span>
           </button>
-        </div>
 
-        <div class="group-label">메모별 단축키</div>
-        <div id="note-shortcuts"></div>
-      </div>
+          <button
+            type="button"
+            class="nav-item"
+            role="tab"
+            aria-selected="false"
+            data-tab="shortcuts"
+          >
+            <svg class="nav-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <rect
+                x="1.5"
+                y="3.5"
+                width="13"
+                height="9"
+                rx="1.4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.3"
+              />
+              <path
+                d="M4.2 6.3h1.3M7.3 6.3h1.4M10.5 6.3h1.3M4.2 8.6h1.3M10.5 8.6h1.3M5.2 10.5h5.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.25"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span class="nav-text">
+              <strong class="nav-title">단축키</strong>
+              <span class="nav-sub">창 호출 · 빠른 열기</span>
+            </span>
+          </button>
 
-      <div id="message" class="message" hidden></div>
+          <button
+            type="button"
+            class="nav-item"
+            role="tab"
+            aria-selected="false"
+            data-tab="ai"
+          >
+            <svg class="nav-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M8 2l1.35 3.45L12.8 6.8 9.35 8.15 8 11.6 6.65 8.15 3.2 6.8l3.45-1.35L8 2zM12.6 10.2l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.2"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="nav-text">
+              <strong class="nav-title">AI 연결</strong>
+              <span class="nav-sub">AI 도구 · 대화 범위</span>
+            </span>
+          </button>
+        </nav>
+      </aside>
 
-      <div class="pane-foot">
-        <p class="hint">Ctrl · Alt · Shift를 섞은 조합만 등록됩니다.</p>
-        <span class="spacer"></span>
-        <button type="button" id="close">닫기</button>
-        <button type="button" id="save" class="primary">저장</button>
-      </div>
+      <main class="settings-main">
+        <!-- ==================== 1. 저장 위치 ==================== -->
+        <section class="tab-panel" id="panel-storage" data-panel="storage" role="tabpanel">
+          <header class="panel-header">
+            <h1>저장 위치</h1>
+            <p>
+              메모와 AI 대화 기록이 파일로 저장되는 폴더입니다. OneDrive나 공유 폴더를 지정하면 여러 PC에서 같은 메모를 이어서 쓸 수 있습니다.
+            </p>
+          </header>
+
+          <div class="panel-scroll">
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">현재 사용 중인 폴더</span>
+                <div class="card-head-right">
+                  <span id="active-tag" class="pill-badge">기본 폴더</span>
+                  <span id="active-count" class="meta-count"></span>
+                  <button type="button" id="open-active-dir-btn" class="mini-btn" title="탐색기에서 현재 저장 폴더 열기">
+                    폴더 열기
+                  </button>
+                </div>
+              </div>
+              <div id="active-dir" class="mono-box"></div>
+            </div>
+
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">저장할 폴더 바꾸기</span>
+              </div>
+              <p class="card-desc">
+                메모를 보관할 상위 폴더를 직접 고르거나 입력합니다.
+              </p>
+
+              <div class="st-input-row">
+                <input
+                  id="custom-path"
+                  type="text"
+                  placeholder="비워 두면 내 PC 기본 폴더에 저장됩니다"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" id="pick-btn" class="st-btn">찾아보기</button>
+                <button type="button" id="reset-btn" class="st-btn subtle" title="내 PC 기본 폴더로 되돌리기">
+                  기본 위치로
+                </button>
+              </div>
+
+              <p id="preview-info" class="st-info"></p>
+
+              <ul class="guide-list">
+                <li>입력칸을 비워 두거나 <b>기본 위치로</b>를 누르면 내 PC 기본 폴더(<code>%APPDATA%\빠른메모</code>)를 사용합니다.</li>
+                <li>다른 폴더로 바꾸어 적용하면 그 폴더에 들어 있는 메모 목록을 즉시 불러옵니다.</li>
+                <li>기존 폴더에 있던 메모 파일은 삭제되지 않고 원래 위치에 그대로 보존됩니다.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div id="storage-status" class="status-banner" hidden></div>
+
+          <footer class="panel-foot">
+            <span class="spacer"></span>
+            <button type="button" class="js-close-settings">닫기</button>
+            <button type="button" id="storage-save-btn" class="primary">저장 위치 적용</button>
+          </footer>
+        </section>
+
+        <!-- ==================== 2. 단축키 ==================== -->
+        <section class="tab-panel" id="panel-shortcuts" data-panel="shortcuts" role="tabpanel" hidden>
+          <header class="panel-header">
+            <h1>단축키</h1>
+            <p>
+              다른 작업을 하다가 메모장을 즉시 꺼내거나, 자주 보는 메모를 한 번에 여는 키 조합을 설정합니다.
+            </p>
+          </header>
+
+          <div class="panel-scroll">
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">프로그램 호출 단축키</span>
+              </div>
+
+              <div class="shortcut-row">
+                <div class="shortcut-info">
+                  <div class="shortcut-title-line">
+                    <span class="shortcut-name">창 보이기 / 숨기기</span>
+                    <span class="scope-badge global">어디서나 동작</span>
+                  </div>
+                  <p class="shortcut-desc">엑셀·브라우저 등 다른 프로그램을 쓰는 중에도 메모창을 바로 띄우거나 숨깁니다.</p>
+                </div>
+                <button type="button" class="keyslot" data-key="toggleWindow" data-scope="global">
+                  <span class="value"></span>
+                  <span class="change">변경</span>
+                </button>
+              </div>
+
+              <div class="shortcut-row last">
+                <div class="shortcut-info">
+                  <div class="shortcut-title-line">
+                    <span class="shortcut-name">AI 대화창 열기 / 닫기</span>
+                    <span class="scope-badge">메모창 안에서</span>
+                  </div>
+                  <p class="shortcut-desc">빠른 메모 창이 열려 있을 때 하단 AI 질문 팝업을 여닫습니다.</p>
+                </div>
+                <button type="button" class="keyslot" data-key="toggleAi" data-scope="window">
+                  <span class="value"></span>
+                  <span class="change">변경</span>
+                </button>
+              </div>
+
+              <p class="card-footnote">Ctrl · Alt · Shift 중 하나 이상을 함께 누르는 조합만 등록됩니다.</p>
+            </div>
+
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">메모별 바로 열기 단축키</span>
+              </div>
+              <p class="card-desc">
+                특정 메모에 전용 키를 걸어 두면 다른 작업 중에도 그 메모가 곧바로 열립니다.
+              </p>
+              <div id="note-shortcuts" class="note-shortcut-list"></div>
+            </div>
+
+            <div class="setting-card subtle-card">
+              <div class="card-head">
+                <span class="card-title">기본 편집 단축키 안내 (고정)</span>
+              </div>
+              <div class="ref-grid">
+                <div class="ref-item"><span>새 메모</span><kbd>Ctrl + N</kbd></div>
+                <div class="ref-item"><span>편집 / 미리보기 전환</span><kbd>Ctrl + E</kbd></div>
+                <div class="ref-item"><span>메모 안 단어 찾기</span><kbd>Ctrl + F</kbd></div>
+                <div class="ref-item"><span>이전 / 다음 메모</span><kbd>Ctrl + PageUp / Down</kbd></div>
+                <div class="ref-item"><span>굵게 / 현재 줄 삭제</span><kbd>Ctrl + B · Ctrl + D</kbd></div>
+                <div class="ref-item"><span>팝업 닫기 · 창 숨기기</span><kbd>Esc</kbd></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="shortcut-status" class="status-banner" hidden></div>
+
+          <footer class="panel-foot">
+            <span class="spacer"></span>
+            <button type="button" class="js-close-settings">닫기</button>
+            <button type="button" id="shortcut-save-btn" class="primary">단축키 저장</button>
+          </footer>
+        </section>
+
+        <!-- ==================== 3. AI 연결 ==================== -->
+        <section class="tab-panel" id="panel-ai" data-panel="ai" role="tabpanel" hidden>
+          <header class="panel-header">
+            <h1>AI 연결</h1>
+            <p>내 PC에 설치된 AI 도구를 연결해 메모를 바탕으로 질문하거나 초안을 다듬습니다.</p>
+          </header>
+
+          <div class="panel-scroll">
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">1. 사용할 AI 선택</span>
+              </div>
+              <p class="card-desc">
+                카드를 고른 뒤 아래 <b>연결 테스트</b>로 확인하세요. <b>연결됨 ✓</b> 상태만 대화창에서 선택됩니다.
+              </p>
+
+              <div class="provider-cards" id="provider-cards">
+                <button type="button" class="provider-card" data-provider="gemini">
+                  <span class="p-name">Gemini</span>
+                  <span class="p-status">미연결</span>
+                </button>
+                <button type="button" class="provider-card" data-provider="claude">
+                  <span class="p-name">Claude</span>
+                  <span class="p-status">미연결</span>
+                </button>
+                <button type="button" class="provider-card" data-provider="agy">
+                  <span class="p-name">Antigravity</span>
+                  <span class="p-status">미연결</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">2. 연속 대화 기억 범위</span>
+                <span id="turns-readout" class="turns-readout">최근 6건</span>
+              </div>
+              <p class="card-desc">
+                메모창에서 <b>대화 유지</b>를 켰을 때 함께 참고할 직전 질문·답변 수입니다 (메모 본문은 항상 포함).
+              </p>
+              <input id="context-turns" class="turns-range" type="range" min="0" max="20" step="1" value="6" />
+            </div>
+
+            <div class="setting-card">
+              <div class="card-head">
+                <span class="card-title">3. 세부 설정 <span class="card-title-sub">(기본 연결 시 비워 두세요)</span></span>
+                <span id="selected-provider-tag" class="pill-badge">Claude</span>
+              </div>
+
+              <div class="ai-sub-field first">
+                <label for="cli-command">실행 파일 경로 (자동 탐색 실패 시에만 입력)</label>
+                <input
+                  id="cli-command"
+                  type="text"
+                  placeholder="비워 두면 기본 명령어(claude)를 자동으로 찾습니다"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <p class="sub-hint">
+                  직접 넣을 때는 <code>.exe</code> 또는 <code>.cmd</code> 전체 경로(예: <code>C:\nvm4w\nodejs\claude.cmd</code>)를 입력합니다.
+                </p>
+              </div>
+
+              <div class="ai-two-col">
+                <div class="ai-sub-field last">
+                  <label for="cli-model">모델 이름 (선택)</label>
+                  <input
+                    id="cli-model"
+                    type="text"
+                    placeholder="비워 두면 기본 모델 사용"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </div>
+
+                <div class="ai-sub-field last ai-timeout-col">
+                  <label for="timeout-sec">최대 대기 시간 (10~600초)</label>
+                  <div class="timeout-row">
+                    <input
+                      id="timeout-sec"
+                      type="text"
+                      inputmode="numeric"
+                      placeholder="기본 120"
+                      autocomplete="off"
+                    />
+                    <span class="unit-label">초</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="ai-status" class="status-banner" hidden></div>
+
+          <footer class="panel-foot">
+            <button type="button" id="ai-test-btn">연결 테스트</button>
+            <span class="spacer"></span>
+            <button type="button" class="js-close-settings">닫기</button>
+            <button type="button" id="ai-save-btn" class="primary">AI 설정 저장</button>
+          </footer>
+        </section>
+      </main>
     </div>
+
     <script src="bundle/settings.js"></script>
   </body>
 </html>
