@@ -82,6 +82,8 @@ try {
     }
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
     Copy-Item -Path (Join-Path $unpackedDir '*') -Destination $installDir -Recurse -Force -ErrorAction Stop
+    # 설치 폴더로 복사를 마쳤으므로 소스 폴더에 남은 중복 빌드 산출물(dist, 약 370MB)은 바로 비운다.
+    Remove-Item -LiteralPath (Join-Path $root 'dist') -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
     Fail '프로그램 폴더에 복사하지 못했습니다.' "실행 중인 빠른 메모가 남아 있는지 확인해 주세요. ($installDir)"
 }

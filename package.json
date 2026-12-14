@@ -40,6 +40,10 @@
     "asarUnpack": [
       "assets/**/*"
     ],
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
     "win": {
       "target": "dir",
       "icon": "assets/icon.png"
