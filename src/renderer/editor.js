@@ -5,6 +5,7 @@ import { toAccelerator, prettyAccelerator, isCapturing } from './keycapture.js';
 import { createNotePanel } from './list.js';
 import { createAiPanel } from './ai-panel.js';
 import { createReaderSearch } from './reader-search.js';
+import { createAiView } from './ai-view.js';
 
 const shortcutEl = document.getElementById('shortcut');
 const viewOnlyEl = document.getElementById('view-only');
@@ -41,7 +42,28 @@ function setStatus(text, failed = false) {
   if (!failed) savedEl.removeAttribute('title');
 }
 
-const panel = createNotePanel();
+// AI 문서 탭의 "내 메모로 복사" 결과는 편집 창 토스트로 알린다.
+// 목록에서 고른 AI 문서는 아래 보기(aiView)로 띄운다. 호출은 사용자가 고를 때라 aiView는 이미 만들어져 있다.
+const panel = createNotePanel({
+  onNotice: (message) => showEditorToast(message),
+  onOpenAiDoc: (id) => aiView.open(id),
+});
+
+// AI 문서 보기는 편집기 자리에 겹쳐 뜬다. 닫히면(메모 선택·Esc) 목록에 커서가 있지 않은 한 쓰던 자리로 돌아간다.
+// 보는 동안 상태바의 폴더 버튼은 메모 폴더 대신 그 문서가 있는 곳을 연다(아래 open-folder).
+const openFolderBtn = document.getElementById('open-folder');
+const OPEN_FOLDER_TITLE = { note: openFolderBtn.title, aiDoc: '보고 있는 AI 문서를 폴더에서 보기' };
+const aiView = createAiView({
+  workspaceEl: document.querySelector('.workspace'),
+  onOpened: () => {
+    openFolderBtn.title = OPEN_FOLDER_TITLE.aiDoc;
+  },
+  onClosed: () => {
+    openFolderBtn.title = OPEN_FOLDER_TITLE.note;
+    panel.cancelAiOpen();
+    if (!panel.containsFocus()) focusEditor();
+  },
+});
 
 // 편집기는 editor-engine이 감싸고 있다. 여기서는 CodeMirror를 직접 다루지 않는다.
 const editor = createEditor(editorEl, {
@@ -127,6 +149,8 @@ function focusEditor() {
 /* ---------------------------------------------------------------- 메인에서 오는 것 */
 
 api.editor.onLoad((payload) => {
+  // 메모가 실렸다(목록에서 고름·새 메모·내 메모로 복사·메모 훑기). AI 문서를 보던 중이면 닫고 메모를 보인다.
+  aiView.close();
   // setText는 커서와 스크롤을 맨 위로 되돌린다. 메모를 열면 첫 줄부터 읽게 된다.
   editor.setText(payload.content);
   // setText는 onChange를 울리지 않으므로 글자 수는 여기서 직접 갱신한다.
@@ -186,7 +210,11 @@ document.getElementById('new-note').addEventListener('click', () => {
   api.editor.newNote();
 });
 
-document.getElementById('open-folder').addEventListener('click', () => {
+openFolderBtn.addEventListener('click', () => {
+  if (aiView.isOpen()) {
+    aiView.reveal();
+    return;
+  }
   api.editor.openFolder();
   // 폴더 창으로 포커스가 넘어가므로 입력이 이어지도록 커서를 돌려 놓는다.
   focusEditor();
@@ -207,6 +235,11 @@ const PREVIEW_MESSAGE = {
 // 편집 화면은 마크다운 기호를 글자 그대로 둔다. 표가 격자로 보이거나 제목이 실제 크기로
 // 보이는 모습은 이 버튼(또는 Ctrl+E)으로 같은 자리에서 바꿔 본다. 한 번 더 누르면 편집으로 돌아온다.
 async function togglePreview() {
+  // AI 문서를 보는 동안에는 그 문서의 원문 보기 / 서식 보기를 오간다. 가려진 메모는 건드리지 않는다.
+  if (aiView.isOpen()) {
+    aiView.toggleMode();
+    return;
+  }
   if (reading) {
     setReading(false);
     editor.focus();
@@ -249,6 +282,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  // AI 문서를 보고 있으면 창을 숨기지 않고 보기를 닫아 메모로 돌아간다.
+  // 목록 검색어가 남아 있으면 그것부터 지운다(목록에서 Esc를 누르면 검색어 → 보기 순서로 벗겨진다).
+  if (aiView.isOpen()) {
+    if (panel.containsFocus() && panel.clearSearch()) return;
+    aiView.close();
+    return;
+  }
+
   // 미리보기 찾기 바가 열려 있으면 창을 숨기지 않고 찾기 바만 닫는다.
   if (reading && readerSearch.isOpen()) {
     readerSearch.close(true);
@@ -281,8 +322,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // 미리보기 모드에서도 Ctrl+F / F3 / Ctrl+G로 단어 검색을 지원한다.
-  if (reading && !e.altKey && !e.metaKey) {
+  // 미리보기 모드에서도 Ctrl+F / F3 / Ctrl+G로 단어 검색을 지원한다. AI 문서를 보는 동안은 가려져 있으므로 쓰지 않는다.
+  if (reading && !aiView.isOpen() && !e.altKey && !e.metaKey) {
     if (e.ctrlKey && !e.shiftKey && e.code === 'KeyF') {
       e.preventDefault();
       readerSearch.open();

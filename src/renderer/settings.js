@@ -57,15 +57,20 @@ const storageStatusEl = document.getElementById('storage-status');
 const storageSaveBtn = document.getElementById('storage-save-btn');
 
 let defaultPath = '';
+// 마지막으로 적용된 메모 폴더 값. 입력칸이 이 값 그대로일 때만 새 값으로 바꿔 쓴다.
+// AI 문서 폴더를 적용해도 저장 위치 화면이 다시 그려지는데, 그때 아직 적용하지 않은 메모 폴더 입력을 지우지 않게 한다.
+let appliedMemoPath = null;
 
-function paintCurrentStorage(payload) {
+function paintCurrentStorage(payload, { force = false } = {}) {
   defaultPath = payload.defaultPath || '';
   activeTagEl.textContent = payload.isDefault ? '기본 폴더' : '직접 지정한 폴더';
   const count = payload.activeInfo ? payload.activeInfo.noteCount : 0;
   activeCountEl.textContent = `메모 ${count.toLocaleString('ko-KR')}개`;
   activeDirEl.textContent = payload.activeDir || '';
 
-  pathInput.value = payload.customPath || '';
+  const nextPath = payload.customPath || '';
+  if (force || appliedMemoPath === null || pathInput.value.trim() === appliedMemoPath) pathInput.value = nextPath;
+  appliedMemoPath = nextPath;
   pathInput.placeholder = defaultPath
     ? `비워 두면 기본 폴더(${defaultPath}) 사용`
     : '비워 두면 내 PC 기본 폴더에 저장됩니다';
@@ -91,6 +96,7 @@ api.storage.onData((payload) => {
   if (!payload) return;
   paintCurrentStorage(payload);
   refreshStoragePreview();
+  paintAiDocs(payload);
 });
 
 let inspectTimer = null;
@@ -118,22 +124,100 @@ resetBtn.addEventListener('click', () => {
   setBanner(storageStatusEl, '입력값을 기본 폴더로 되돌렸습니다. [저장 위치 적용]을 누르면 반영됩니다.');
 });
 
+// [저장 위치 적용] 하나로 메모 폴더와 AI 문서 폴더를 함께 적용한다.
+// AI 문서 폴더를 먼저 적용한다. 읽기만 하는 출처라 편집 중인 메모를 건드리지 않고, 폴더가 없으면
+// 여기서 멈춰 메모 폴더도 바꾸지 않는다(한쪽만 적용된 어정쩡한 상태를 만들지 않는다).
+// 바뀌지 않았으면 다시 적용하지 않는다. 적용할 때마다 폴더를 처음부터 다시 훑기 때문이다.
 storageSaveBtn.addEventListener('click', async () => {
   storageSaveBtn.disabled = true;
   try {
+    const aiDocsInput = aiDocsPathInput.value.trim();
+    let aiDocsNote = '';
+    if (aiDocsInput !== appliedAiDocsPath) {
+      const aiRes = await api.storage.saveAiDocs(aiDocsInput);
+      if (!aiRes || !aiRes.ok || !aiRes.payload) {
+        setBanner(storageStatusEl, `⚠️ AI 문서 폴더: ${(aiRes && aiRes.reason) || '적용하지 못했습니다.'}`, true);
+        return;
+      }
+      paintAiDocs(aiRes.payload, { force: true });
+      aiDocsNote = aiRes.payload.aiDocsPath ? ' · AI 문서 폴더 적용됨' : ' · AI 문서 탭 사용 안 함';
+    }
+
     const res = await api.storage.save({ customPath: pathInput.value.trim() });
     if (res && res.ok && res.payload) {
-      paintCurrentStorage(res.payload);
+      paintCurrentStorage(res.payload, { force: true });
       refreshStoragePreview();
-      setBanner(storageStatusEl, `✓ 저장 위치를 적용했습니다. (${res.payload.activeDir})`);
+      setBanner(storageStatusEl, `✓ 저장 위치를 적용했습니다. (${res.payload.activeDir})${aiDocsNote}`);
     } else {
-      setBanner(storageStatusEl, `⚠️ ${(res && res.reason) || '저장 위치를 변경하지 못했습니다.'}`, true);
+      const reason = (res && res.reason) || '저장 위치를 변경하지 못했습니다.';
+      setBanner(storageStatusEl, `⚠️ ${reason}${aiDocsNote ? ` (AI 문서 폴더는 적용됨)` : ''}`, true);
     }
   } catch {
     setBanner(storageStatusEl, '⚠️ 저장 위치 변경 중 오류가 발생했습니다.', true);
   } finally {
     storageSaveBtn.disabled = false;
   }
+});
+
+/* ---------------------------------------------------------------- AI 문서 폴더 */
+
+// 적용은 아래 [저장 위치 적용] 버튼이 메모 폴더와 함께 한다(위 storageSaveBtn).
+const aiDocsTagEl = document.getElementById('ai-docs-tag');
+const aiDocsPathInput = document.getElementById('ai-docs-path');
+const aiDocsInfoEl = document.getElementById('ai-docs-info');
+const aiDocsPickBtn = document.getElementById('ai-docs-pick-btn');
+const aiDocsClearBtn = document.getElementById('ai-docs-clear-btn');
+
+// 메모 폴더와 같은 이유로, 아직 적용하지 않은 입력은 남겨 둔다.
+let appliedAiDocsPath = null;
+
+function paintAiDocs(payload, { force = false } = {}) {
+  const applied = payload.aiDocsPath || '';
+  aiDocsTagEl.textContent = applied ? '사용 중' : '사용 안 함';
+  const untouched = appliedAiDocsPath === null || aiDocsPathInput.value.trim() === appliedAiDocsPath;
+  appliedAiDocsPath = applied;
+  if (!force && !untouched) return;
+  aiDocsPathInput.value = applied;
+  refreshAiDocsPreview();
+}
+
+async function refreshAiDocsPreview() {
+  const target = aiDocsPathInput.value.trim();
+  if (!target) {
+    aiDocsInfoEl.textContent = '비워 두면 AI 문서 탭을 쓰지 않습니다.';
+    aiDocsInfoEl.classList.remove('ok');
+    return;
+  }
+  const info = await api.storage.inspectAiDocs(target);
+  if (info.exists) {
+    const more = info.truncated ? ' 이상' : '';
+    aiDocsInfoEl.textContent = `✓ 폴더 확인됨 · 문서 ${info.count.toLocaleString('ko-KR')}개${more} (하위 폴더 포함)`;
+    aiDocsInfoEl.classList.add('ok');
+  } else {
+    aiDocsInfoEl.textContent = '폴더를 찾을 수 없습니다. 이미 있는 폴더를 지정하세요.';
+    aiDocsInfoEl.classList.remove('ok');
+  }
+}
+
+let aiDocsInspectTimer = null;
+aiDocsPathInput.addEventListener('input', () => {
+  clearTimeout(aiDocsInspectTimer);
+  aiDocsInspectTimer = setTimeout(refreshAiDocsPreview, 250);
+});
+
+aiDocsPickBtn.addEventListener('click', async () => {
+  const res = await api.storage.pickAiDocsDir(aiDocsPathInput.value.trim());
+  if (res && !res.canceled && res.path) {
+    aiDocsPathInput.value = res.path;
+    refreshAiDocsPreview();
+    clearBanner(storageStatusEl);
+  }
+});
+
+aiDocsClearBtn.addEventListener('click', () => {
+  aiDocsPathInput.value = '';
+  refreshAiDocsPreview();
+  setBanner(storageStatusEl, 'AI 문서 폴더를 비웠습니다. [저장 위치 적용]을 누르면 AI 문서 탭을 쓰지 않습니다.');
 });
 
 /* ================================================================ 2. 단축키 */

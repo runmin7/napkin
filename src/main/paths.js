@@ -19,6 +19,9 @@ const AI_WORKDIR = path.join(LOCAL_DEFAULT_DIR, 'ai-workdir');
 const DEFAULT_STORAGE_CONFIG = {
   // 비워 두면 LOCAL_DEFAULT_DIR을 쓰고, 직접 적으면 그 경로(로컬 폴더·OneDrive 등)를 쓴다.
   customPath: '',
+  // AI가 만든 문서를 읽기 전용으로 보여 줄 폴더(하위 폴더까지 훑는다). 비워 두면 AI 문서 탭을 쓰지 않는다.
+  // 메모 폴더와 달리 PC마다 경로가 다를 수 있어, 동기화되는 settings.json이 아니라 여기(로컬)에 둔다.
+  aiDocsPath: '',
 };
 
 const storageConfig = { ...DEFAULT_STORAGE_CONFIG };
@@ -61,6 +64,7 @@ function loadStorageConfig() {
         }
         const normalized = normalizeStorageDir(raw);
         storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
+        storageConfig.aiDocsPath = typeof parsed.aiDocsPath === 'string' ? parsed.aiDocsPath.trim() : '';
         return;
       }
     }
@@ -70,10 +74,16 @@ function loadStorageConfig() {
   Object.assign(storageConfig, DEFAULT_STORAGE_CONFIG);
 }
 
+// 넘어온 항목만 바꾼다. 메모 폴더를 바꿀 때 AI 문서 폴더가, AI 문서 폴더를 바꿀 때 메모 폴더가 지워지지 않게 한다.
 function saveStorageConfig(next) {
-  const raw = typeof next === 'string' ? next : next && next.customPath;
-  const normalized = normalizeStorageDir(raw);
-  storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
+  const patch = typeof next === 'string' ? { customPath: next } : next || {};
+  if ('customPath' in patch) {
+    const normalized = normalizeStorageDir(patch.customPath);
+    storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
+  }
+  if ('aiDocsPath' in patch) {
+    storageConfig.aiDocsPath = typeof patch.aiDocsPath === 'string' ? patch.aiDocsPath : '';
+  }
 
   fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
   return writeAtomic(STORAGE_CONFIG_PATH, JSON.stringify(storageConfig, null, 2), '저장 위치 설정 저장 실패');
@@ -86,6 +96,7 @@ function getStorageConfig() {
     defaultPath: LOCAL_DEFAULT_DIR,
     activeDir,
     isDefault: !storageConfig.customPath,
+    aiDocsPath: storageConfig.aiDocsPath,
   };
 }
 

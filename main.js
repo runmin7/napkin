@@ -9,6 +9,7 @@
 //   note-store     메모 파일 자체
 //   note-list      목록 패널에 보낼 목록과 검색
 //   markdown       미리보기용 HTML 변환
+//   ai-docs        AI가 만든 문서 폴더(하위 폴더 포함)를 읽기 전용으로 훑고 감시
 //   accelerators   단축키 조합이 겹치는지
 //   shortcuts      전역 단축키 등록
 //   windows        창을 만들고 보이고 크기를 잡는 일
@@ -18,7 +19,8 @@
 //   ipc            화면에서 오는 요청의 배선
 
 const { app, dialog } = require('electron');
-const { loadStorageConfig, ensureDirs, sweepTempNotes, getSettingsPath } = require('./src/main/paths');
+const { loadStorageConfig, getStorageConfig, ensureDirs, sweepTempNotes, getSettingsPath } = require('./src/main/paths');
+const aiDocs = require('./src/main/ai-docs');
 const { loadSettings } = require('./src/main/settings-store');
 const { pruneOrphanChats } = require('./src/main/ai-store');
 const { cancelActiveRun } = require('./src/main/ai-runner');
@@ -34,7 +36,16 @@ const { registerIpc } = require('./src/main/ipc');
 function wireModules() {
   // 창이 포커스를 잃거나 닫히는 순간의 저장, 그리고 다시 보일 때의 목록 갱신.
   // 창은 무엇을 저장하는지도, 목록이 어떻게 만들어지는지도 몰라도 된다.
-  windows.setEditorHooks({ onFlush: session.flushDraft, onShow: session.refreshList });
+  windows.setEditorHooks({
+    onFlush: session.flushDraft,
+    onShow: () => {
+      session.refreshList();
+      session.reloadAiDocs();
+    },
+  });
+
+  // AI 문서 폴더에 변화가 생기면 목록과 왼쪽에 띄운 문서를 맞춘다.
+  aiDocs.setChangeHandler(session.onAiDocsChanged);
 
   // 전역 단축키를 눌렀을 때 할 일. 단축키 등록기는 메모를 여는 법을 몰라도 된다.
   shortcuts.setActions({
@@ -57,6 +68,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     loadStorageConfig();
+    aiDocs.setRoot(getStorageConfig().aiDocsPath);
     ensureDirs();
     sweepTempNotes();
     const settingsLost = loadSettings();
@@ -100,6 +112,7 @@ if (!gotLock) {
 
   app.on('will-quit', () => {
     shortcuts.unregisterAll();
+    aiDocs.stopWatching();
   });
 
   // 창을 모두 닫아도 트레이에 남는다. 종료는 트레이 메뉴에서만 한다.

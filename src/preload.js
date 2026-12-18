@@ -11,7 +11,7 @@
 // 번들이 shared/channels의 내용을 이 파일 안으로 넣어 주므로, 메인과 같은 상수를 쓰면서도
 // sandbox를 끄지 않아도 된다. electron만 require로 남는다(esbuild --external:electron).
 const { contextBridge, ipcRenderer } = require('electron');
-const { EDITOR, NOTE, LIST, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../shared/channels');
+const { EDITOR, NOTE, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../shared/channels');
 
 // 파일 읽기·쓰기와 단축키 등록은 전부 메인 프로세스 안에서만 일어난다.
 contextBridge.exposeInMainWorld('api', {
@@ -39,6 +39,19 @@ contextBridge.exposeInMainWorld('api', {
     search: (query) => ipcRenderer.send(LIST.SEARCH, query),
     remove: (id) => ipcRenderer.invoke(LIST.DELETE, id),
     onData: (handler) => ipcRenderer.on(LIST.DATA, (_e, payload) => handler(payload)),
+  },
+
+  // AI 문서 탭과 편집 창 왼쪽의 AI 문서 보기. 읽기 전용이라 저장·삭제 통로는 두지 않는다.
+  aiDocs: {
+    search: (query) => ipcRenderer.send(AI_DOCS.SEARCH, query),
+    refresh: () => ipcRenderer.send(AI_DOCS.REFRESH),
+    open: (id) => ipcRenderer.send(AI_DOCS.OPEN, id),
+    close: () => ipcRenderer.send(AI_DOCS.CLOSE),
+    copyToNote: (id) => ipcRenderer.invoke(AI_DOCS.COPY_TO_NOTE, id),
+    reveal: (id) => ipcRenderer.send(AI_DOCS.REVEAL, id),
+    onData: (handler) => ipcRenderer.on(AI_DOCS.DATA, (_e, payload) => handler(payload)),
+    onLoad: (handler) => ipcRenderer.on(AI_DOCS.LOAD, (_e, payload) => handler(payload)),
+    onKey: (handler) => ipcRenderer.on(AI_DOCS.KEY, (_e, key) => handler(key)),
   },
 
   settings: {
@@ -73,6 +86,9 @@ contextBridge.exposeInMainWorld('api', {
     inspect: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT, targetPath),
     save: (config) => ipcRenderer.invoke(STORAGE.SAVE, config),
     openActiveDir: () => ipcRenderer.send(STORAGE.OPEN_ACTIVE_DIR),
+    pickAiDocsDir: (initialPath) => ipcRenderer.invoke(STORAGE.PICK_AI_DOCS_DIR, initialPath),
+    inspectAiDocs: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT_AI_DOCS, targetPath),
+    saveAiDocs: (aiDocsPath) => ipcRenderer.invoke(STORAGE.SAVE_AI_DOCS, aiDocsPath),
     onData: (handler) => ipcRenderer.on(STORAGE.DATA, (_e, payload) => handler(payload)),
   },
 

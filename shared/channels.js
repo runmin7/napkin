@@ -40,6 +40,21 @@ const LIST = {
   DATA: 'list:data',
 };
 
+// 목록 패널의 AI 문서 탭. AI가 만든 문서를 읽기 전용으로 보여 준다(src/main/ai-docs.js).
+const AI_DOCS = {
+  SEARCH: 'ai-docs:search',
+  OPEN: 'ai-docs:open',
+  COPY_TO_NOTE: 'ai-docs:copy-to-note',
+  REVEAL: 'ai-docs:reveal',
+  REFRESH: 'ai-docs:refresh',
+  CLOSE: 'ai-docs:close',
+  // 메인이 편집 창에 알리는 것: 목록, 그리고 왼쪽에 띄울 문서 내용
+  DATA: 'ai-docs:data',
+  LOAD: 'ai-docs:load',
+  // html 문서(iframe) 안에서 눌린 Esc·Ctrl+E. 그 키는 편집 창 문서로 올라오지 않아 메인이 대신 전한다.
+  KEY: 'ai-docs:key',
+};
+
 // 통합 환경 설정 창(저장 위치 · 단축키 · AI 연결).
 const SETTINGS = {
   READY: 'settings:ready',
@@ -77,6 +92,9 @@ const STORAGE = {
   INSPECT: 'storage:inspect',
   SAVE: 'storage:save',
   OPEN_ACTIVE_DIR: 'storage:open-active-dir',
+  PICK_AI_DOCS_DIR: 'storage:pick-ai-docs-dir',
+  INSPECT_AI_DOCS: 'storage:inspect-ai-docs',
+  SAVE_AI_DOCS: 'storage:save-ai-docs',
   DATA: 'storage:data',
 };
 
@@ -87,4 +105,4 @@ const CAPTURE = {
   END: 'capture:end',
 };
 
-module.exports = { EDITOR, NOTE, LIST, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE };
+module.exports = { EDITOR, NOTE, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE };

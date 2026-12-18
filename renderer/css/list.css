@@ -127,6 +127,41 @@
   color: var(--danger);
 }
 
+/* ------------------------------------------------------------ AI 문서 탭 (읽기 전용) */
+
+/* 메모 행의 별 자리에 문서 종류(md·txt·html)를 놓는다. 별과 같은 폭이라 제목 줄이 어긋나지 않는다. */
+.row .doc-kind {
+  flex: none;
+  min-width: 30px;
+  margin-top: 2px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  line-height: 15px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* 작업 폴더 경로. 길면 앞쪽(상위 폴더)이 아니라 뒤쪽이 잘리지만, 행에 마우스를 올리면 전체 경로가 보인다. */
+.row .meta .doc-dir {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty div {
+  white-space: pre-line;
+  word-break: break-all;
+}
+
+.empty .empty-action {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
 /* ------------------------------------------------------------ 우클릭 메뉴 */
 
 .context-menu {

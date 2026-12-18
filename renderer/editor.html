@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src file:"
     />
     <title>빠른 메모</title>
     <!-- 순서가 중요하다. editor.css의 .side-list 규칙은 list.css의 .row 규칙보다
@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/capture.css" />
     <link rel="stylesheet" href="css/preview.css" />
     <link rel="stylesheet" href="css/ai.css" />
+    <link rel="stylesheet" href="css/ai-view.css" />
   </head>
   <body>
     <div class="editor-shell">
@@ -35,14 +36,45 @@
           <article id="md" class="md-body"></article>
         </div>
 
+        <!-- AI 문서 탭에서 고른 문서를 읽기 전용으로 띄우는 자리. 열려 있는 동안 편집기·미리보기를 가린다
+             (src/renderer/ai-view.js). html 문서는 iframe(sandbox, 스크립트만 허용)이 파일을 직접 연다. -->
+        <section id="ai-view" class="ai-view" aria-label="AI 문서 보기" hidden>
+          <!-- 제목·경로·날짜는 오른쪽 목록에 이미 보이므로 여기서는 버튼 두 개만 둔다.
+               폴더 열기는 하단 상태바의 폴더 버튼이, 닫기는 다른 메모를 고르는 것(또는 Esc)이 맡는다. -->
+          <header class="ai-view-bar">
+            <button type="button" id="ai-view-mode" title="원문 보기 / 서식 보기 (Ctrl+E)">원문 보기</button>
+            <button type="button" id="ai-view-copy" class="primary" title="이 문서를 내 메모로 복사해 직접 다듬습니다">
+              내 메모로 복사
+            </button>
+          </header>
+          <div id="ai-view-status" class="ai-view-status" hidden></div>
+          <div id="ai-view-body" class="ai-view-body" tabindex="-1">
+            <article id="ai-view-md" class="md-body" hidden></article>
+            <pre id="ai-view-source" class="ai-view-source" hidden></pre>
+            <iframe
+              id="ai-view-frame"
+              class="ai-view-frame"
+              title="AI 문서"
+              sandbox="allow-scripts allow-modals"
+              allow="clipboard-write"
+              hidden
+            ></iframe>
+          </div>
+        </section>
+
         <div id="editor-toast" class="editor-toast" hidden></div>
 
         <aside id="side-list" class="side-list">
+          <!-- 메모는 이 앱이 만들고 지우는 내 메모(1단계 폴더), AI 문서는 AI가 만든 문서를 읽기만 하는 곳(하위 폴더 포함). -->
+          <div class="side-tabs" role="tablist">
+            <button type="button" class="side-tab on" data-tab="notes" role="tab" aria-selected="true">메모</button>
+            <button type="button" class="side-tab" data-tab="aiDocs" role="tab" aria-selected="false">AI 문서</button>
+          </div>
           <div class="side-head">
             <input id="search" type="search" placeholder="제목과 내용에서 찾기" autocomplete="off" />
           </div>
           <div id="body" class="side-body"></div>
-          <p class="side-foot">클릭 열기 · Delete 삭제 · 우클릭 메뉴</p>
+          <p id="side-foot" class="side-foot">클릭 열기 · Delete 삭제 · 우클릭 메뉴</p>
         </aside>
 
         <!-- 왼쪽 하단에서 뜨는 창 내부 플로팅 AI 대화 팝업.

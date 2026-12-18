@@ -7,7 +7,7 @@
 const { app, BrowserWindow, nativeImage, screen, shell } = require('electron');
 const { settings, saveSettings } = require('./settings-store');
 const { PRELOAD_PATH, rendererFile, assetFile } = require('./paths');
-const { SETTINGS, AI_SETTINGS, STORAGE } = require('../../shared/channels');
+const { SETTINGS, AI_SETTINGS, STORAGE, AI_DOCS } = require('../../shared/channels');
 
 // 목록 패널 너비. 목록은 늘 붙어 있으므로 창을 만들 때 더하고, 창 크기를 기록할 때 뺀다.
 // renderer/css/editor.css의 .side-list width와 반드시 같아야 한다. 어긋나면 편집 영역이 밀린다.
@@ -20,6 +20,8 @@ const TITLEBAR_GRIP = 40;
 let editorWin = null;
 let settingsWin = null;
 let pendingSettingsTab = 'storage';
+// 편집 창 왼쪽의 AI 문서 보기 iframe이 옮겨 가도 되는 유일한 주소(지금 보여 주는 html 문서). session이 정한다.
+let aiFrameAllowedUrl = '';
 let isQuitting = false;
 let trayAvailable = true;
 
@@ -152,6 +154,29 @@ function createEditor() {
   editorWin.webContents.on('will-navigate', (e, url) => {
     e.preventDefault();
     openExternalSafely(url);
+  });
+  // AI 문서(html)는 왼쪽 보기 영역의 iframe 안에서 돈다. 그 iframe은 지금 보여 주는 문서 자신
+  // (목차 링크 등)과 비우기(about:blank)로만 움직일 수 있고, 그 밖의 링크는 기본 브라우저로 넘긴다.
+  editorWin.webContents.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame) return; // 메인 프레임은 위 will-navigate가 막는다.
+    if (e.url === 'about:blank') return;
+    if (aiFrameAllowedUrl && urlWithoutHash(e.url) === urlWithoutHash(aiFrameAllowedUrl)) return;
+    e.preventDefault();
+    openExternalSafely(e.url);
+  });
+  // 그 iframe은 출처가 달라(sandbox) 안에서 누른 키가 편집 창 문서로 올라오지 않는다. html 문서를 한 번
+  // 클릭하면 Esc(닫기)·Ctrl+E(원문 보기)가 먹지 않게 되므로, 이 두 키만 여기서 잡아 화면에 전한다.
+  editorWin.webContents.on('before-input-event', (e, input) => {
+    if (!aiFrameAllowedUrl || input.type !== 'keyDown') return;
+    const frame = editorWin.webContents.focusedFrame;
+    if (!frame || !frame.parent) return; // 커서가 iframe 안에 있을 때만. 나머지는 화면이 직접 받는다.
+    const plain = !input.alt && !input.shift && !input.meta;
+    let key = null;
+    if (input.key === 'Escape' && plain && !input.control) key = 'escape';
+    else if (input.code === 'KeyE' && plain && input.control) key = 'toggle';
+    if (!key) return;
+    e.preventDefault();
+    editorWin.webContents.send(AI_DOCS.KEY, key);
   });
 
   // 브라우저나 폴더 등 다른 프로그램으로 포커스가 넘어가는 순간 저장한다.
@@ -287,6 +312,17 @@ function sendToStorage(payload) {
   if (alive(settingsWin)) settingsWin.webContents.send(STORAGE.DATA, payload);
 }
 
+/* ---------------------------------------------------------------- AI 문서 보기 (편집 창 왼쪽) */
+
+function urlWithoutHash(url) {
+  const at = url.indexOf('#');
+  return at === -1 ? url : url.slice(0, at);
+}
+
+function setAiFrameAllowedUrl(url) {
+  aiFrameAllowedUrl = url || '';
+}
+
 function flushPendingSettingsTab() {
   if (alive(settingsWin) && pendingSettingsTab) {
     settingsWin.webContents.send(SETTINGS.SELECT_TAB, pendingSettingsTab);
@@ -317,4 +353,6 @@ module.exports = {
   sendToAiSettings,
   sendToStorage,
   flushPendingSettingsTab,
+
+  setAiFrameAllowedUrl,
 };

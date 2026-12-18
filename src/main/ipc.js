@@ -4,7 +4,7 @@
 // 이 파일 하나만 보면 전부 드러난다. 채널 이름은 shared/channels.js에서 preload와 함께 쓴다.
 
 const { ipcMain } = require('electron');
-const { EDITOR, LIST, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../../shared/channels');
+const { EDITOR, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../../shared/channels');
 const { settings } = require('./settings-store');
 const { isNoteId } = require('./note-store');
 const windows = require('./windows');
@@ -18,6 +18,7 @@ function registerIpc() {
     session.sendEditorLoad();
     windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
     session.refreshList();
+    session.refreshAiDocs();
   });
 
   ipcMain.on(EDITOR.DRAFT, (_e, content) => {
@@ -51,6 +52,15 @@ function registerIpc() {
   ipcMain.on(LIST.SEARCH, (_e, query) => session.search(query));
 
   ipcMain.handle(LIST.DELETE, (_e, id) => session.deleteNote(id));
+
+  /* -------------------------------------------------------------- AI 문서 탭과 보기 창 */
+
+  ipcMain.on(AI_DOCS.SEARCH, (_e, query) => session.searchAiDocs(query));
+  ipcMain.on(AI_DOCS.REFRESH, () => session.reloadAiDocs());
+  ipcMain.on(AI_DOCS.OPEN, (_e, id) => session.openAiDoc(id));
+  ipcMain.on(AI_DOCS.CLOSE, () => session.closeAiDoc());
+  ipcMain.on(AI_DOCS.REVEAL, (_e, id) => session.revealAiDoc(id));
+  ipcMain.handle(AI_DOCS.COPY_TO_NOTE, (_e, id) => session.copyAiDocToNote(id));
 
   /* -------------------------------------------------------------- 통합 설정 창 */
 
@@ -89,6 +99,9 @@ function registerIpc() {
   ipcMain.handle(STORAGE.PICK_DIR, (_e, initialPath) => session.pickStorageDirectory(initialPath));
   ipcMain.handle(STORAGE.INSPECT, (_e, targetPath) => session.inspectStoragePath(targetPath));
   ipcMain.handle(STORAGE.SAVE, (_e, next) => session.saveAndSwitchStorage(next));
+  ipcMain.handle(STORAGE.PICK_AI_DOCS_DIR, (_e, initialPath) => session.pickAiDocsDirectory(initialPath));
+  ipcMain.handle(STORAGE.INSPECT_AI_DOCS, (_e, targetPath) => session.inspectAiDocsPath(targetPath));
+  ipcMain.handle(STORAGE.SAVE_AI_DOCS, (_e, aiDocsPath) => session.saveAiDocsDir(aiDocsPath));
 
   /* -------------------------------------------------------------- 조합 받아내기 */
 

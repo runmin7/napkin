@@ -1,0 +1,80 @@
+/* 편집 창 왼쪽의 AI 문서 보기(#ai-view). 편집기·미리보기와 같은 칸을 차지하고, 열려 있는 동안은
+   그 둘을 가린다(.workspace.ai-viewing). 렌더링한 마크다운의 생김새는 preview.css의 .md-body를 그대로 쓴다. */
+
+.workspace.ai-viewing > #editor,
+.workspace.ai-viewing > #reader {
+  display: none !important;
+}
+
+.ai-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ai-view[hidden] {
+  display: none;
+}
+
+/* 미리보기처럼 보이도록 제목·경로는 두지 않는다(오른쪽 목록에 있다). 버튼 두 개만 오른쪽에 붙인다. */
+.ai-view-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ai-view-bar button {
+  flex: none;
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
+.ai-view-status {
+  flex: none;
+  padding: 5px 12px;
+  font-size: 12px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ai-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  /* 문서가 들고 온 태그가 position:fixed로 목록이나 상태바를 덮지 못하게 이 칸 안에 가둔다(#reader와 같다). */
+  contain: layout;
+}
+
+.ai-view-source {
+  margin: 0;
+  padding: 20px 24px 64px;
+  font-family: Consolas, 'D2Coding', monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* html 문서는 자기 생김새를 그대로 쓴다. 배경도 문서가 정하도록 흰 바탕을 깔아 둔다. */
+.ai-view-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.ai-view-frame[hidden],
+.ai-view-source[hidden],
+.ai-view .md-body[hidden] {
+  display: none;
+}

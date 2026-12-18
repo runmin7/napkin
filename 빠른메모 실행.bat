@@ -1,33 +1,32 @@
 @echo off
+rem This launcher stays ASCII-only and label-free on purpose (same reason as the deploy launcher).
+rem cmd reads a batch file by byte offset using the console code page. Korean text plus a code page
+rem switch (chcp 65001, or npm switching it mid-run) makes cmd resume at the wrong offset, so lines
+rem run half-cut and goto jumps to the wrong place. Paths still work: %~dp0 is expanded at run time.
 setlocal
 cd /d "%~dp0"
-chcp 65001 >nul
 
 if not exist "node_modules\electron\dist\electron.exe" (
   echo.
-  echo   패키지가 설치되어 있지 않아 npm install 을 먼저 실행합니다...
+  echo   Packages are missing. Running npm install first...
   call npm install
   if errorlevel 1 (
     echo.
-    echo   npm install 에 실패했습니다. Node.js 설치 여부를 확인해 주세요.
+    echo   npm install failed. Check that Node.js is installed.
     pause
     exit /b 1
   )
 )
 
-if not exist "renderer\bundle\editor.js" goto bundle
-if not exist "renderer\bundle\preload.js" goto bundle
-goto launch
-
-:bundle
-call npm run bundle
+rem Always rebuild the screen bundle. It takes well under a second, and a stale bundle
+rem would launch the app without the latest source changes.
+call node tools\bundle.js
 if errorlevel 1 (
   echo.
-  echo   화면 번들 생성에 실패했습니다.
+  echo   Building the screen bundle failed.
   pause
   exit /b 1
 )
 
-:launch
 start "" "node_modules\electron\dist\electron.exe" .
 exit /b 0

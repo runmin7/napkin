@@ -44,11 +44,13 @@ const { setQuery, buildList, noteIdsInListOrder } = require('./note-list');
 const { SHORTCUT_LABELS, GLOBAL_SHORTCUT_KEYS, findAcceleratorOwner } = require('./accelerators');
 const { applyShortcuts, registerShortcuts } = require('./shortcuts');
 const { renderMarkdown } = require('./markdown');
+const { pathToFileURL } = require('url');
 const aiStore = require('./ai-store');
 const aiRunner = require('./ai-runner');
+const aiDocs = require('./ai-docs');
 const windows = require('./windows');
 const saveFailure = require('./save-failure');
-const { EDITOR, NOTE, LIST, AI } = require('../../shared/channels');
+const { EDITOR, NOTE, LIST, AI, AI_DOCS } = require('../../shared/channels');
 
 // draft 객체는 참조를 고정한다. 내용을 갈아 끼울 때도 새 객체를 만들지 않고 덮어쓴다.
 const draft = { id: null, content: '', savedContent: null };
@@ -762,6 +764,175 @@ async function testAndRecordAiConnection({ provider, command, model } = {}) {
   };
 }
 
+/* ---------------------------------------------------------------- AI 문서 (읽기 전용) */
+
+// AI 문서는 편집 창 왼쪽, 메모가 보이던 자리에 띄운다(편집기와 미리보기는 그 동안 가려 둔다).
+// 메모와 섞이지 않게 전용 보기 영역(#ai-view)을 쓴다. 편집 중인 메모의 자동 저장·Ctrl+E·AI 대화는
+// 그 메모에 묶인 채 뒤에 남아 있고, 보기를 닫거나 메모를 고르면 그대로 돌아온다.
+// 아래는 지금 띄운 문서와 그때의 수정시각이다. AI가 같은 문서를 고치면 다시 실어 보낸다.
+let viewerDocId = null;
+let viewerMtime = 0;
+
+function refreshAiDocs() {
+  windows.sendToEditor(AI_DOCS.DATA, aiDocs.buildList());
+}
+
+function searchAiDocs(query) {
+  aiDocs.setQuery(query);
+  refreshAiDocs();
+}
+
+// 창이 다시 보일 때와 화면이 직접 새로 고칠 때. 감시가 놓친 변화까지 디스크 기준으로 맞춘다.
+function reloadAiDocs() {
+  aiDocs.invalidate();
+  refreshAiDocs();
+  reloadViewerIfChanged();
+}
+
+// 폴더 감시가 변화를 알려 올 때(ai-docs.js가 모아서 한 번 부른다).
+function onAiDocsChanged() {
+  refreshAiDocs();
+  reloadViewerIfChanged();
+}
+
+function viewerPayload() {
+  const doc = aiDocs.readDoc(viewerDocId);
+  if (!doc.ok) {
+    // 실패한 때의 수정시각도 기록한다. 그러지 않으면 폴더에 다른 변화가 생길 때마다
+    // "바뀌었다"고 보고 같은 실패를 다시 보낸다(너무 큰 문서를 열어 둔 경우 등).
+    viewerMtime = doc.mtime || aiDocs.docMtime(viewerDocId);
+    return { ok: false, id: viewerDocId, reason: doc.reason };
+  }
+
+  const payload = {
+    ok: true,
+    id: doc.id,
+    name: doc.name,
+    dir: doc.dir,
+    title: doc.title,
+    isHtml: doc.isHtml,
+    source: doc.content,
+  };
+  viewerMtime = doc.mtime;
+
+  // html은 보기 영역의 iframe이 파일을 직접 연다. 자기 <style>·<script>가 그대로 돌아야 제 모습이 나온다.
+  // txt·md는 메모 미리보기와 같은 변환을 쓴다. txt도 마크다운으로 읽는 것이 이 앱의 규칙이다.
+  if (doc.isHtml) {
+    payload.fileUrl = pathToFileURL(doc.path).href;
+  } else {
+    try {
+      payload.html = renderMarkdown(doc.content);
+    } catch (err) {
+      console.error('AI 문서를 렌더링하지 못했습니다. 원문으로 보여 줍니다:', err);
+    }
+  }
+  return payload;
+}
+
+function sendViewerLoad() {
+  if (!viewerDocId) return;
+  const payload = viewerPayload();
+  windows.setAiFrameAllowedUrl(payload.fileUrl || '');
+  windows.sendToEditor(AI_DOCS.LOAD, payload);
+}
+
+function reloadViewerIfChanged() {
+  if (!viewerDocId) return;
+  if (aiDocs.docMtime(viewerDocId) === viewerMtime) return;
+  sendViewerLoad();
+}
+
+// 목록에서 고르면 왼쪽에 바로 띄운다. 다른 문서를 고르면 그 자리에서 바뀐다.
+function openAiDoc(id) {
+  // 목록을 그린 뒤에 지워졌을 수 있다. 목록만 다시 맞춘다.
+  if (!aiDocs.resolveDoc(id)) {
+    reloadAiDocs();
+    return;
+  }
+  // 보던 메모의 입력은 보기로 넘어가기 전에 내려 둔다(가려져 있는 동안 저장 시점을 놓치지 않게).
+  flushDraft();
+  viewerDocId = id;
+  viewerMtime = 0;
+  sendViewerLoad();
+}
+
+// 화면이 보기를 닫았다(×·Esc·메모 선택). 메인 쪽 상태만 비운다.
+function closeAiDoc() {
+  viewerDocId = null;
+  viewerMtime = 0;
+  windows.setAiFrameAllowedUrl('');
+}
+
+// 폴더가 바뀌는 등 메인이 보기를 닫아야 할 때. 화면에도 닫으라고 알린다.
+function resetAiView() {
+  if (!viewerDocId) return;
+  closeAiDoc();
+  windows.sendToEditor(AI_DOCS.LOAD, { reset: true });
+}
+
+// 사람이 직접 다듬고 싶을 때. 원본은 AI의 작업 기록이라 그대로 두고, 내 메모 쪽에 사본을 만든다.
+// 새 메모를 여는 것과 같은 길(flushDraft → mayReplaceDraft)을 거쳐 쓰던 메모를 잃지 않게 한다.
+function copyAiDocToNote(id) {
+  const doc = aiDocs.readDoc(id);
+  if (!doc.ok) return { ok: false, reason: doc.reason };
+  if (doc.content.trim() === '') return { ok: false, reason: 'empty' };
+
+  flushDraft();
+  if (!mayReplaceDraft()) return { ok: false, reason: 'unsaved' };
+
+  const noteId = createNoteId();
+  const failure = writeNote(noteId, doc.content);
+  if (failure) {
+    saveFailure.report(failure);
+    return { ok: false, reason: 'write-failed' };
+  }
+  navOrder = null;
+  loadIntoEditor(noteId);
+  refreshList();
+  return { ok: true, id: noteId };
+}
+
+function revealAiDoc(id) {
+  const absPath = aiDocs.resolveDoc(id);
+  if (absPath) shell.showItemInFolder(absPath);
+}
+
+async function pickAiDocsDirectory(initialPath) {
+  const parent = windows.settingsWindow() || windows.editorWindow();
+  const start = aiDocs.normalizeDocsDir(initialPath) || aiDocs.getRoot();
+  const opts = {
+    title: 'AI 문서 폴더 선택',
+    defaultPath: start && fs.existsSync(start) ? start : undefined,
+    properties: ['openDirectory'],
+  };
+  const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+  if (res.canceled || !res.filePaths || res.filePaths.length === 0) return { canceled: true };
+  const info = aiDocs.inspectDir(res.filePaths[0]);
+  return { canceled: false, path: info.normalized, info };
+}
+
+function inspectAiDocsPath(targetPath) {
+  return aiDocs.inspectDir(targetPath);
+}
+
+// 메모 폴더 바꾸기와 달리 편집 중인 메모를 건드리지 않는다. 읽기만 하는 출처를 하나 갈아 끼울 뿐이다.
+function saveAiDocsDir(rawPath) {
+  const normalized = aiDocs.normalizeDocsDir(rawPath);
+  if (normalized && !aiDocs.inspectDir(normalized).exists) {
+    return { ok: false, reason: '지정한 폴더를 찾을 수 없습니다. 이미 있는 폴더를 골라 주세요.' };
+  }
+  const writeErr = saveStorageConfig({ aiDocsPath: normalized });
+  if (writeErr) return { ok: false, reason: writeErr };
+
+  // 띄운 문서의 id는 이전 폴더 기준 상대 경로다. 새 폴더에 같은 경로가 있으면 엉뚱한 문서를
+  // 보여 주고 복사까지 하게 되므로, 폴더가 바뀌면 보기를 닫는다.
+  if (normalized !== aiDocs.getRoot()) resetAiView();
+  aiDocs.setRoot(normalized);
+  refreshAiDocs();
+  refreshStorageWindow();
+  return { ok: true, payload: storagePayload() };
+}
+
 /* ---------------------------------------------------------------- 저장 위치 설정 */
 
 function storagePayload() {
@@ -902,6 +1073,20 @@ module.exports = {
   deleteNote,
   clearNoteShortcut,
   saveGlobalShortcuts,
+
+  // AI 문서 (읽기 전용)
+  refreshAiDocs,
+  searchAiDocs,
+  reloadAiDocs,
+  onAiDocsChanged,
+  sendViewerLoad,
+  openAiDoc,
+  closeAiDoc,
+  copyAiDocToNote,
+  revealAiDoc,
+  pickAiDocsDirectory,
+  inspectAiDocsPath,
+  saveAiDocsDir,
 
   // 저장 위치 설정
   storagePayload,

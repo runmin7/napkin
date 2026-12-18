@@ -29,6 +29,37 @@
   background: var(--paper);
 }
 
+/* 메모 / AI 문서 탭. 검색창 위에 얇게 놓는다. */
+.side-tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.side-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 5px 10px 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.side-tab:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+.side-tab.on {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
 .side-head {
   flex: none;
   display: flex;
