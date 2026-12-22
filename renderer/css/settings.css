@@ -309,6 +309,68 @@
   font-weight: 600;
 }
 
+.tracked-folders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tracked-folders-list:empty {
+  display: none;
+}
+
+.tf-row-card {
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+.tf-row-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tf-name-input {
+  flex: 0 0 116px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.tf-path-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.tf-icon-btn {
+  flex: none;
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-soft);
+}
+
+.tf-icon-btn.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.tf-row-info {
+  margin: 5px 0 0;
+  font-size: 11px;
+  color: var(--ink-soft);
+  word-break: break-all;
+}
+
+.tf-row-info.ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .guide-list {
   margin: 10px 0 0;
   padding-left: 16px;

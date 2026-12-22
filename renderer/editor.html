@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src file:"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; frame-src file:"
     />
     <title>빠른 메모</title>
     <!-- 순서가 중요하다. editor.css의 .side-list 규칙은 list.css의 .row 규칙보다
@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="css/capture.css" />
     <link rel="stylesheet" href="css/preview.css" />
     <link rel="stylesheet" href="css/ai.css" />
-    <link rel="stylesheet" href="css/ai-view.css" />
+    <link rel="stylesheet" href="css/doc-view.css" />
   </head>
   <body>
     <div class="editor-shell">
@@ -36,25 +36,34 @@
           <article id="md" class="md-body"></article>
         </div>
 
-        <!-- AI 문서 탭에서 고른 문서를 읽기 전용으로 띄우는 자리. 열려 있는 동안 편집기·미리보기를 가린다
-             (src/renderer/ai-view.js). html 문서는 iframe(sandbox, 스크립트만 허용)이 파일을 직접 연다. -->
-        <section id="ai-view" class="ai-view" aria-label="AI 문서 보기" hidden>
-          <!-- 제목·경로·날짜는 오른쪽 목록에 이미 보이므로 여기서는 버튼 두 개만 둔다.
-               폴더 열기는 하단 상태바의 폴더 버튼이, 닫기는 다른 메모를 고르는 것(또는 Esc)이 맡는다. -->
-          <header class="ai-view-bar">
-            <button type="button" id="ai-view-mode" title="원문 보기 / 서식 보기 (Ctrl+E)">원문 보기</button>
-            <button type="button" id="ai-view-copy" class="primary" title="이 문서를 내 메모로 복사해 직접 다듬습니다">
-              내 메모로 복사
+        <!-- 추적 폴더 탭에서 고른 문서를 읽기 전용으로 띄우는 자리. 열려 있는 동안 편집기·미리보기를 가린다
+             (src/renderer/doc-view.js). txt·md·html 문서는 내장 뷰어로 보여 주고, 엑셀·이미지·PDF 등
+             그 밖의 파일은 윈도우 기본 프로그램으로 열며 요약 카드를 표시한다. -->
+        <section id="doc-view" class="doc-view" aria-label="폴더 문서 보기" hidden>
+          <header id="doc-view-bar" class="doc-view-bar" hidden>
+            <button type="button" id="doc-view-open-ext" title="윈도우 기본 프로그램으로 열기">
+              기본 프로그램으로 열기
             </button>
+            <button type="button" id="doc-view-mode" title="원문 보기 / 서식 보기 (Ctrl+E)">원문 보기</button>
           </header>
-          <div id="ai-view-status" class="ai-view-status" hidden></div>
-          <div id="ai-view-body" class="ai-view-body" tabindex="-1">
-            <article id="ai-view-md" class="md-body" hidden></article>
-            <pre id="ai-view-source" class="ai-view-source" hidden></pre>
+          <div id="doc-view-search" class="reader-search doc-view-search" hidden>
+            <input id="doc-view-search-input" type="search" placeholder="문서에서 찾기" autocomplete="off" />
+            <span id="doc-view-search-count" class="reader-search-count"></span>
+            <button type="button" id="doc-view-search-prev" title="이전 (Shift+Enter)">이전</button>
+            <button type="button" id="doc-view-search-next" title="다음 (Enter)">다음</button>
+            <button type="button" id="doc-view-search-close" class="close" title="닫기 (Esc)">×</button>
+          </div>
+          <div id="doc-view-status" class="doc-view-status" hidden></div>
+          <div id="doc-view-body" class="doc-view-body" tabindex="-1">
+            <div id="doc-view-empty" class="doc-view-empty">오른쪽 목록에서 확인할 파일을 선택하세요.</div>
+            <div id="doc-view-external" class="doc-view-external" hidden></div>
+            <article id="doc-view-md" class="md-body" hidden></article>
+            <pre id="doc-view-txt" class="doc-view-txt" hidden></pre>
+            <pre id="doc-view-source" class="doc-view-source" hidden></pre>
             <iframe
-              id="ai-view-frame"
-              class="ai-view-frame"
-              title="AI 문서"
+              id="doc-view-frame"
+              class="doc-view-frame"
+              title="HTML 문서"
               sandbox="allow-scripts allow-modals"
               allow="clipboard-write"
               hidden
@@ -65,20 +74,63 @@
         <div id="editor-toast" class="editor-toast" hidden></div>
 
         <aside id="side-list" class="side-list">
-          <!-- 메모는 이 앱이 만들고 지우는 내 메모(1단계 폴더), AI 문서는 AI가 만든 문서를 읽기만 하는 곳(하위 폴더 포함). -->
-          <div class="side-tabs" role="tablist">
+          <!-- 메모 탭 옆에 자주 보는 특정 폴더들을 탭으로 자유롭게 추가해 최근 파일·문서를 추적한다. -->
+          <div id="side-tabs" class="side-tabs" role="tablist">
             <button type="button" class="side-tab on" data-tab="notes" role="tab" aria-selected="true">메모</button>
-            <button type="button" class="side-tab" data-tab="aiDocs" role="tab" aria-selected="false">AI 문서</button>
+            <button type="button" id="side-tab-add" class="side-tab-add" title="추적할 폴더 탭 추가">+</button>
           </div>
           <div class="side-head">
             <input id="search" type="search" placeholder="제목과 내용에서 찾기" autocomplete="off" />
+          </div>
+          <div id="folder-list-tools" class="folder-list-tools" hidden>
+            <div class="folder-tools-row">
+              <div id="subfolder-combo" class="subfolder-combo">
+                <input
+                  id="subfolder-input"
+                  type="text"
+                  class="subfolder-input"
+                  placeholder="전체 폴더 · 하위 폴더 검색"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" id="subfolder-clear" class="subfolder-clear" title="전체 폴더로 초기화" hidden>
+                  ×
+                </button>
+                <span class="subfolder-caret" aria-hidden="true">▾</span>
+                <div id="subfolder-dropdown" class="subfolder-dropdown" hidden></div>
+              </div>
+              <button
+                type="button"
+                id="folder-group-toggle"
+                class="folder-group-toggle"
+                title="하위 폴더 단위로 묶어서 보기"
+              >
+                폴더별
+              </button>
+            </div>
+            <div class="folder-tools-row">
+              <select id="folder-sort" class="folder-select" aria-label="날짜 정렬 기준" title="날짜 정렬 기준">
+                <option value="mtime-desc">최근 수정순</option>
+                <option value="mtime-asc">오래된 수정순</option>
+                <option value="btime-desc">최근 생성순</option>
+                <option value="btime-asc">오래된 생성순</option>
+              </select>
+              <select id="folder-date-filter" class="folder-select folder-date-select" aria-label="날짜 범위" title="날짜 기간 조건">
+                <option value="all">전체 기간</option>
+                <option value="today">오늘</option>
+                <option value="7d">최근 7일</option>
+                <option value="30d">최근 30일</option>
+              </select>
+              <button type="button" id="folder-refresh-btn" class="folder-refresh-btn" title="폴더 목록 새로고침">
+                ↻
+              </button>
+            </div>
           </div>
           <div id="body" class="side-body"></div>
           <p id="side-foot" class="side-foot">클릭 열기 · Delete 삭제 · 우클릭 메뉴</p>
         </aside>
 
-        <!-- 왼쪽 하단에서 뜨는 창 내부 플로팅 AI 대화 팝업.
-             배경을 어둡게 덮지 않으므로 메모 본문을 함께 보며 질문·비교·반영할 수 있다. -->
+        <!-- 왼쪽 하단에서 뜨는 창 내부 플로팅 AI 대화 팝업. -->
         <section id="ai-popup" class="ai-popup" aria-label="AI 대화" hidden>
           <header class="ai-pop-head">
             <button type="button" id="ai-open-settings-btn" class="ai-settings-pill" title="클릭하여 AI 설정 열기">
@@ -124,7 +176,6 @@
 
           <div id="ai-messages" class="ai-messages"></div>
 
-          <!-- 로컬 CLI 미설치·인증 만료 등 실패 시 즉시 노출되는 피드백 배너 -->
           <div id="ai-error-card" class="ai-error-card" hidden>
             <div class="ai-error-head">
               <span id="ai-error-title">⚠️ AI 질의를 실행할 수 없습니다</span>
@@ -167,6 +218,8 @@
             />
           </svg>
         </button>
+        <span id="doc-view-badge" class="badge doc-view-badge">읽기 전용</span>
+        <button type="button" id="doc-view-path" class="doc-view-path"></button>
         <button type="button" id="preview" class="icon-btn" title="미리보기 (Ctrl+E)">
           <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
             <path
@@ -200,7 +253,7 @@
             type="button"
             id="settings-btn"
             class="icon-btn"
-            title="환경 설정 (저장 위치 · 단축키 · AI)"
+            title="환경 설정 (저장 위치 · 추적 폴더 · 단축키 · AI)"
             aria-label="환경 설정"
           >
             <svg width="13.5" height="13.5" viewBox="0 0 16 16" aria-hidden="true">

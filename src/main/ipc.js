@@ -4,7 +4,7 @@
 // 이 파일 하나만 보면 전부 드러난다. 채널 이름은 shared/channels.js에서 preload와 함께 쓴다.
 
 const { ipcMain } = require('electron');
-const { EDITOR, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../../shared/channels');
+const { EDITOR, LIST, FOLDERS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../../shared/channels');
 const { settings } = require('./settings-store');
 const { isNoteId } = require('./note-store');
 const windows = require('./windows');
@@ -18,7 +18,7 @@ function registerIpc() {
     session.sendEditorLoad();
     windows.sendToEditor(EDITOR.SHORTCUTS, { ...settings.shortcuts });
     session.refreshList();
-    session.refreshAiDocs();
+    session.refreshTrackedFolders();
   });
 
   ipcMain.on(EDITOR.DRAFT, (_e, content) => {
@@ -53,14 +53,27 @@ function registerIpc() {
 
   ipcMain.handle(LIST.DELETE, (_e, id) => session.deleteNote(id));
 
-  /* -------------------------------------------------------------- AI 문서 탭과 보기 창 */
+  /* -------------------------------------------------------------- 추적 폴더 탭과 문서 보기 */
 
-  ipcMain.on(AI_DOCS.SEARCH, (_e, query) => session.searchAiDocs(query));
-  ipcMain.on(AI_DOCS.REFRESH, () => session.reloadAiDocs());
-  ipcMain.on(AI_DOCS.OPEN, (_e, id) => session.openAiDoc(id));
-  ipcMain.on(AI_DOCS.CLOSE, () => session.closeAiDoc());
-  ipcMain.on(AI_DOCS.REVEAL, (_e, id) => session.revealAiDoc(id));
-  ipcMain.handle(AI_DOCS.COPY_TO_NOTE, (_e, id) => session.copyAiDocToNote(id));
+  ipcMain.on(FOLDERS.SELECT_TAB, (_e, folderId) => session.selectTrackedFolderTab(folderId));
+  ipcMain.handle(FOLDERS.ADD_TAB, () => session.addTrackedFolderTab());
+  ipcMain.handle(FOLDERS.RENAME_TAB, (_e, payload) => session.renameTrackedFolderTab(payload || {}));
+  ipcMain.handle(FOLDERS.REMOVE_TAB, (_e, folderId) => session.removeTrackedFolderTab(folderId));
+  ipcMain.on(FOLDERS.OPEN_ROOT, (_e, folderId) => session.openTrackedFolderRoot(folderId));
+
+  ipcMain.on(FOLDERS.SEARCH, (_e, payload) => session.searchTrackedFolders(payload || {}));
+  ipcMain.on(FOLDERS.SET_FOLDER, (_e, payload) => session.filterTrackedSubfolder(payload || {}));
+  ipcMain.on(FOLDERS.SET_SORT, (_e, payload) => session.sortTrackedFolders(payload || {}));
+  ipcMain.on(FOLDERS.SET_DATE_FILTER, (_e, payload) => session.filterTrackedDate(payload || {}));
+  ipcMain.on(FOLDERS.REFRESH, (_e, folderId) => session.reloadTrackedFolders(folderId));
+
+  ipcMain.handle(FOLDERS.OPEN, (_e, payload) => session.openTrackedDoc(payload || {}));
+  ipcMain.handle(FOLDERS.OPEN_EXTERNAL, (_e, payload) => session.openTrackedDocExternal(payload || {}));
+  ipcMain.handle(FOLDERS.COPY_PATH, (_e, payload) => session.copyTrackedDocPath(payload || {}));
+  ipcMain.on(FOLDERS.CLOSE, () => session.closeTrackedDoc());
+  ipcMain.on(FOLDERS.REVEAL, (_e, payload) => session.revealTrackedDoc(payload || {}));
+  ipcMain.handle(FOLDERS.FIND_IN_FRAME, (_e, payload) => windows.findInDocFrame(payload || {}));
+  ipcMain.on(FOLDERS.CLEAR_FRAME_FIND, () => windows.clearDocFrameFind());
 
   /* -------------------------------------------------------------- 통합 설정 창 */
 
@@ -93,22 +106,18 @@ function registerIpc() {
   ipcMain.handle(AI_SETTINGS.SAVE, (_e, nextAi) => session.saveAiSettings(nextAi));
   ipcMain.handle(AI_SETTINGS.TEST, (_e, payload) => session.testAndRecordAiConnection(payload || {}));
 
-  /* -------------------------------------------------------------- 저장 위치 설정 */
+  /* -------------------------------------------------------------- 저장 위치·추적 폴더 설정 */
 
   ipcMain.on(STORAGE.OPEN_ACTIVE_DIR, () => session.openActiveStorageFolder());
   ipcMain.handle(STORAGE.PICK_DIR, (_e, initialPath) => session.pickStorageDirectory(initialPath));
   ipcMain.handle(STORAGE.INSPECT, (_e, targetPath) => session.inspectStoragePath(targetPath));
   ipcMain.handle(STORAGE.SAVE, (_e, next) => session.saveAndSwitchStorage(next));
-  ipcMain.handle(STORAGE.PICK_AI_DOCS_DIR, (_e, initialPath) => session.pickAiDocsDirectory(initialPath));
-  ipcMain.handle(STORAGE.INSPECT_AI_DOCS, (_e, targetPath) => session.inspectAiDocsPath(targetPath));
-  ipcMain.handle(STORAGE.SAVE_AI_DOCS, (_e, aiDocsPath) => session.saveAiDocsDir(aiDocsPath));
+  ipcMain.handle(STORAGE.PICK_TRACKED_DIR, (_e, initialPath) => session.pickTrackedDirectory(initialPath));
+  ipcMain.handle(STORAGE.INSPECT_TRACKED_DIR, (_e, targetPath) => session.inspectTrackedPath(targetPath));
+  ipcMain.handle(STORAGE.SAVE_TRACKED_FOLDERS, (_e, folders) => session.saveTrackedFoldersConfig(folders));
 
   /* -------------------------------------------------------------- 조합 받아내기 */
 
-  // 받아내는 중에 그 화면이 사라지면 END가 올 길이 없다. 그대로 두면 전역 단축키가
-  // 내려놓인 채 남아 트레이로 창을 부르는 길까지 막힌다. 창을 숨기거나 포커스가 넘어가는
-  // 흔한 경우는 화면 쪽이 blur로 먼저 알려 주므로(keycapture.js), 여기는 그마저 오지 못하는
-  // 경우를 받는 마지막 그물이다. 화면 하나에 한 번만 걸어 리스너가 쌓이지 않게 한다.
   const watched = new WeakSet();
 
   ipcMain.on(CAPTURE.BEGIN, (e) => {

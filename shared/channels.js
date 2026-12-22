@@ -40,19 +40,30 @@ const LIST = {
   DATA: 'list:data',
 };
 
-// 목록 패널의 AI 문서 탭. AI가 만든 문서를 읽기 전용으로 보여 준다(src/main/ai-docs.js).
-const AI_DOCS = {
-  SEARCH: 'ai-docs:search',
-  OPEN: 'ai-docs:open',
-  COPY_TO_NOTE: 'ai-docs:copy-to-note',
-  REVEAL: 'ai-docs:reveal',
-  REFRESH: 'ai-docs:refresh',
-  CLOSE: 'ai-docs:close',
-  // 메인이 편집 창에 알리는 것: 목록, 그리고 왼쪽에 띄울 문서 내용
-  DATA: 'ai-docs:data',
-  LOAD: 'ai-docs:load',
-  // html 문서(iframe) 안에서 눌린 Esc·Ctrl+E. 그 키는 편집 창 문서로 올라오지 않아 메인이 대신 전한다.
-  KEY: 'ai-docs:key',
+// 목록 패널의 추적 폴더 탭들과 편집 창 왼쪽의 문서 보기(src/main/tracked-folders.js).
+const FOLDERS = {
+  SELECT_TAB: 'folders:select-tab',
+  ADD_TAB: 'folders:add-tab',
+  RENAME_TAB: 'folders:rename-tab',
+  REMOVE_TAB: 'folders:remove-tab',
+  OPEN_ROOT: 'folders:open-root',
+  SEARCH: 'folders:search',
+  SET_FOLDER: 'folders:set-folder',
+  SET_SORT: 'folders:set-sort',
+  SET_DATE_FILTER: 'folders:set-date-filter',
+  OPEN: 'folders:open',
+  OPEN_EXTERNAL: 'folders:open-external',
+  COPY_PATH: 'folders:copy-path',
+  REVEAL: 'folders:reveal',
+  REFRESH: 'folders:refresh',
+  CLOSE: 'folders:close',
+  FIND_IN_FRAME: 'folders:find-in-frame',
+  CLEAR_FRAME_FIND: 'folders:clear-frame-find',
+  // 메인이 편집 창에 알리는 것: 탭·목록 상태, 그리고 왼쪽에 띄울 문서/파일 정보
+  DATA: 'folders:data',
+  LOAD: 'folders:load',
+  // html 문서(iframe) 안에서 눌린 단축키(Esc·Ctrl+E·Ctrl+F·F3·Ctrl+G). 메인이 대신 전한다.
+  KEY: 'folders:key',
 };
 
 // 통합 환경 설정 창(저장 위치 · 단축키 · AI 연결).
@@ -86,23 +97,22 @@ const AI_SETTINGS = {
   DATA: 'ai-settings:data',
 };
 
-// 통합 설정 창 내 저장 위치 탭.
+// 통합 설정 창 내 저장 위치·추적 폴더 탭.
 const STORAGE = {
   PICK_DIR: 'storage:pick-dir',
   INSPECT: 'storage:inspect',
   SAVE: 'storage:save',
   OPEN_ACTIVE_DIR: 'storage:open-active-dir',
-  PICK_AI_DOCS_DIR: 'storage:pick-ai-docs-dir',
-  INSPECT_AI_DOCS: 'storage:inspect-ai-docs',
-  SAVE_AI_DOCS: 'storage:save-ai-docs',
+  PICK_TRACKED_DIR: 'storage:pick-tracked-dir',
+  INSPECT_TRACKED_DIR: 'storage:inspect-tracked-dir',
+  SAVE_TRACKED_FOLDERS: 'storage:save-tracked-folders',
   DATA: 'storage:data',
 };
 
 // 키 조합을 받아내는 작은 창이 떠 있는 동안. 목록 패널과 설정 창이 함께 쓴다.
-// 받아내는 쪽은 둘이지만 하는 일이 같아서, 창마다 따로 두지 않고 한 곳에 모은다.
 const CAPTURE = {
   BEGIN: 'capture:begin',
   END: 'capture:end',
 };
 
-module.exports = { EDITOR, NOTE, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE };
+module.exports = { EDITOR, NOTE, LIST, FOLDERS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE };

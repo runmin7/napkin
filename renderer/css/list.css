@@ -1,5 +1,4 @@
-/* 메모 목록의 항목 하나하나와, 항목을 우클릭했을 때 뜨는 메뉴.
-   패널 자체의 자리와 크기는 editor.css에 있다. */
+/* 메모·추적 폴더 목록의 항목 하나하나와, 우클릭 메뉴 및 하위 폴더 검색·날짜 정렬 도구 바. */
 
 .row {
   display: flex;
@@ -87,8 +86,6 @@
   color: var(--accent);
 }
 
-/* 조회 전용 표시. 단축키 뱃지와 같은 자리에 놓이지만 누를 키가 아니므로,
-   색을 주지 않고 테두리도 흐리게 두어 한눈에 갈린다. */
 .row .meta .tag {
   border: 1px solid var(--line-soft);
   border-radius: 3px;
@@ -100,7 +97,6 @@
   font-size: 10.5px;
 }
 
-/* 삭제 버튼. 별과 마찬가지로 마우스를 올렸을 때만 드러난다. */
 .row .remove {
   flex: none;
   width: 18px;
@@ -127,12 +123,265 @@
   color: var(--danger);
 }
 
-/* ------------------------------------------------------------ AI 문서 탭 (읽기 전용) */
+/* ------------------------------------------------------------ 추적 폴더 탭 도구 바 */
 
-/* 메모 행의 별 자리에 문서 종류(md·txt·html)를 놓는다. 별과 같은 폭이라 제목 줄이 어긋나지 않는다. */
+.folder-list-tools {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--paper);
+}
+
+.folder-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 검색 가능한 하위 폴더 선택 콤보박스 */
+.subfolder-combo {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.subfolder-input {
+  width: 100%;
+  height: 24px;
+  padding: 0 36px 0 7px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.subfolder-input.filtered {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.subfolder-input:focus {
+  outline: 1px solid var(--accent);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.subfolder-clear {
+  position: absolute;
+  right: 17px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.subfolder-clear:hover {
+  color: var(--danger);
+  background: var(--hover);
+}
+
+.subfolder-caret {
+  position: absolute;
+  right: 6px;
+  font-size: 10px;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.subfolder-dropdown {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  right: -52px;
+  max-height: 250px;
+  overflow-y: auto;
+  z-index: 18;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+
+.subfolder-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subfolder-opt:hover,
+.subfolder-opt.focused {
+  background: var(--hover);
+}
+
+.subfolder-opt.selected {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.subfolder-opt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subfolder-opt-count {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+.subfolder-empty {
+  padding: 8px;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+.folder-group-toggle {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.folder-group-toggle:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+.folder-group-toggle.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.folder-select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 5px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.folder-date-select {
+  flex: 0 0 92px;
+}
+
+.folder-select:focus {
+  outline: 1px solid var(--accent);
+}
+
+.folder-refresh-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.folder-refresh-btn:hover {
+  background: var(--hover);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.folder-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 0;
+  background: var(--hover);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-group-head:hover {
+  color: var(--accent);
+}
+
+.folder-group-head .folder-arrow {
+  flex: none;
+  width: 10px;
+  color: var(--ink-soft);
+}
+
+.folder-group-head .folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-group-head .folder-count {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+/* 파일 확장자 뱃지. 내장 뷰어 지원(.txt·.md·.html)과 외부 프로그램 연결 파일이 자연스럽게 구분된다. */
 .row .doc-kind {
   flex: none;
-  min-width: 30px;
+  min-width: 34px;
+  max-width: 44px;
   margin-top: 2px;
   padding: 0 3px;
   border: 1px solid var(--line);
@@ -142,10 +391,49 @@
   line-height: 15px;
   text-align: center;
   text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* 작업 폴더 경로. 길면 앞쪽(상위 폴더)이 아니라 뒤쪽이 잘리지만, 행에 마우스를 올리면 전체 경로가 보인다. */
+.row .doc-kind.external {
+  background: var(--hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.row .ext-open-mark {
+  flex: none;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-faint);
+  opacity: 0.75;
+}
+
+.row:hover .ext-open-mark {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.row .meta .doc-time {
+  flex: none;
+}
+
+.row .meta .doc-file {
+  flex: 0 1 auto;
+  max-width: 118px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--hover);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .row .meta .doc-dir {
+  flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -166,8 +454,8 @@
 
 .context-menu {
   position: fixed;
-  z-index: 20;
-  min-width: 148px;
+  z-index: 25;
+  min-width: 156px;
   padding: 4px;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -199,4 +487,3 @@
   margin: 4px 2px;
   background: var(--line-soft);
 }
-

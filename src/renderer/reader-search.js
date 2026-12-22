@@ -1,25 +1,45 @@
-// 미리보기(#reader) 안에서 단어 찾기(Ctrl+F).
-// 편집 모드에서는 CodeMirror의 찾기 패널이 동작하고, 미리보기 모드에서는 이 모듈이
-// 렌더링된 DOM의 텍스트 노드를 훑어 <mark>로 강조하고 이전/다음으로 이동한다.
+// 읽기 화면(#reader·#doc-view) 안에서 단어 찾기(Ctrl+F).
+// 일반 DOM 영역(md·txt·원문)은 텍스트 노드를 <mark>로 감싸 강조하고,
+// sandbox iframe(html 문서)은 메인 프로세스에 요청해 프레임 내부만 강조한다.
 
-export function createReaderSearch({ readerEl, mdEl }) {
-  const barEl = document.getElementById('reader-search');
-  const inputEl = document.getElementById('reader-search-input');
-  const countEl = document.getElementById('reader-search-count');
-  const prevBtn = document.getElementById('reader-search-prev');
-  const nextBtn = document.getElementById('reader-search-next');
-  const closeBtn = document.getElementById('reader-search-close');
-
+export function createPaneSearch({
+  barEl,
+  inputEl,
+  countEl,
+  prevBtn,
+  nextBtn,
+  closeBtn,
+  getTargetEl,
+  isFrameMode = () => false,
+  findInFrame = async () => ({ active: 0, total: 0 }),
+  clearFrameFind = () => {},
+  onReturnFocus = () => {},
+}) {
   let matches = [];
   let activeIndex = -1;
+  let highlightedContainer = null;
+  let frameUsed = false;
+  let requestSeq = 0;
 
-  function clearHighlights() {
-    for (const mark of mdEl.querySelectorAll('mark.reader-match')) {
-      mark.replaceWith(document.createTextNode(mark.textContent));
+  function clearDomHighlights() {
+    if (highlightedContainer) {
+      for (const mark of highlightedContainer.querySelectorAll('mark.reader-match')) {
+        mark.replaceWith(document.createTextNode(mark.textContent));
+      }
+      highlightedContainer.normalize();
+      highlightedContainer = null;
     }
-    mdEl.normalize();
     matches = [];
     activeIndex = -1;
+  }
+
+  function clearHighlights() {
+    requestSeq += 1;
+    clearDomHighlights();
+    if (frameUsed) {
+      frameUsed = false;
+      clearFrameFind();
+    }
   }
 
   function setActive(index) {
@@ -34,23 +54,49 @@ export function createReaderSearch({ readerEl, mdEl }) {
     countEl.textContent = `${activeIndex + 1} / ${matches.length}`;
   }
 
-  function step(delta) {
-    if (matches.length === 0) return;
-    const next = (activeIndex + delta + matches.length) % matches.length;
-    setActive(next);
+  async function runFrameSearch(rawQuery, delta) {
+    const query = rawQuery || '';
+    clearDomHighlights();
+    if (!query) {
+      if (frameUsed) {
+        frameUsed = false;
+        clearFrameFind();
+      }
+      countEl.textContent = '';
+      return;
+    }
+
+    const seq = ++requestSeq;
+    frameUsed = true;
+    const res = await findInFrame({ query, step: delta });
+    if (seq !== requestSeq || barEl.hidden) return;
+    const total = (res && res.total) || 0;
+    const active = (res && res.active) || 0;
+    countEl.textContent = total > 0 ? `${active} / ${total}` : '0 / 0';
   }
 
-  function applySearch(rawQuery) {
-    clearHighlights();
+  function applyDomSearch(rawQuery) {
+    if (frameUsed) {
+      frameUsed = false;
+      clearFrameFind();
+    }
+    clearDomHighlights();
+
     const query = rawQuery || '';
     if (!query) {
       countEl.textContent = '';
       return;
     }
 
+    const container = getTargetEl ? getTargetEl() : null;
+    if (!container) {
+      countEl.textContent = '0 / 0';
+      return;
+    }
+
     const needle = query.toLowerCase();
     const textNodes = [];
-    const walker = document.createTreeWalker(mdEl, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.nodeValue) textNodes.push(node);
     }
@@ -78,12 +124,31 @@ export function createReaderSearch({ readerEl, mdEl }) {
       node.replaceWith(frag);
     }
 
+    highlightedContainer = created.length > 0 ? container : null;
     matches = created;
     if (matches.length > 0) {
       setActive(0);
     } else {
       countEl.textContent = '0 / 0';
     }
+  }
+
+  function applySearch(rawQuery) {
+    if (isFrameMode()) {
+      runFrameSearch(rawQuery, 0);
+      return;
+    }
+    applyDomSearch(rawQuery);
+  }
+
+  function step(delta) {
+    if (isFrameMode()) {
+      if (inputEl.value) runFrameSearch(inputEl.value, delta);
+      return;
+    }
+    if (matches.length === 0) return;
+    const next = (activeIndex + delta + matches.length) % matches.length;
+    setActive(next);
   }
 
   function open() {
@@ -93,11 +158,17 @@ export function createReaderSearch({ readerEl, mdEl }) {
     inputEl.select();
   }
 
+  function refresh() {
+    if (barEl.hidden) return;
+    if (inputEl.value) applySearch(inputEl.value);
+    else countEl.textContent = '';
+  }
+
   function close(returnFocus = false) {
     clearHighlights();
     barEl.hidden = true;
     countEl.textContent = '';
-    if (returnFocus) readerEl.focus();
+    if (returnFocus) onReturnFocus();
   }
 
   inputEl.addEventListener('input', () => applySearch(inputEl.value));
@@ -119,6 +190,21 @@ export function createReaderSearch({ readerEl, mdEl }) {
     open,
     close,
     step,
+    refresh,
+    clearHighlights,
     isOpen: () => !barEl.hidden,
   };
+}
+
+export function createReaderSearch({ readerEl, mdEl }) {
+  return createPaneSearch({
+    barEl: document.getElementById('reader-search'),
+    inputEl: document.getElementById('reader-search-input'),
+    countEl: document.getElementById('reader-search-count'),
+    prevBtn: document.getElementById('reader-search-prev'),
+    nextBtn: document.getElementById('reader-search-next'),
+    closeBtn: document.getElementById('reader-search-close'),
+    getTargetEl: () => mdEl,
+    onReturnFocus: () => readerEl.focus(),
+  });
 }

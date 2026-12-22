@@ -1,4 +1,4 @@
-// 통합 환경 설정 창 (저장 위치 · 단축키 · AI 연결).
+// 통합 환경 설정 창 (저장 위치·추적 폴더 · 단축키 · AI 연결).
 
 import { SHORTCUT_LABELS } from '../../shared/shortcut-labels.js';
 import { captureShortcut, prettyAccelerator, isCapturing } from './keycapture.js';
@@ -43,7 +43,7 @@ function clearBanner(el) {
   el.textContent = '';
 }
 
-/* ================================================================ 1. 저장 위치 */
+/* ================================================================ 1. 저장 위치 · 추적 폴더 */
 
 const activeTagEl = document.getElementById('active-tag');
 const activeCountEl = document.getElementById('active-count');
@@ -56,10 +56,35 @@ const resetBtn = document.getElementById('reset-btn');
 const storageStatusEl = document.getElementById('storage-status');
 const storageSaveBtn = document.getElementById('storage-save-btn');
 
+const trackedTagEl = document.getElementById('tracked-folders-tag');
+const trackedListEl = document.getElementById('tracked-folders-list');
+const trackedEmptyEl = document.getElementById('tracked-folders-empty');
+const trackedPickAddBtn = document.getElementById('tracked-pick-add-btn');
+const trackedManualAddBtn = document.getElementById('tracked-manual-add-btn');
+
 let defaultPath = '';
-// 마지막으로 적용된 메모 폴더 값. 입력칸이 이 값 그대로일 때만 새 값으로 바꿔 쓴다.
-// AI 문서 폴더를 적용해도 저장 위치 화면이 다시 그려지는데, 그때 아직 적용하지 않은 메모 폴더 입력을 지우지 않게 한다.
 let appliedMemoPath = null;
+let appliedTrackedJson = null;
+let trackedDraft = [];
+
+function serializeTracked(list) {
+  return JSON.stringify(
+    (list || [])
+      .map((f) => ({
+        id: f.id || '',
+        name: (f.name || '').trim(),
+        path: (f.path || '').trim(),
+      }))
+      .filter((f) => f.path !== '')
+  );
+}
+
+function basenameOfPath(rawPath) {
+  const cleaned = (rawPath || '').trim().replace(/[\\/]+$/, '');
+  if (!cleaned) return '';
+  const parts = cleaned.split(/[\\/]+/);
+  return parts[parts.length - 1] || cleaned;
+}
 
 function paintCurrentStorage(payload, { force = false } = {}) {
   defaultPath = payload.defaultPath || '';
@@ -92,11 +117,192 @@ async function refreshStoragePreview() {
   }
 }
 
+/* ---------------------------------------------------------------- 추적 폴더 탭 목록 편집 */
+
+function updateTrackedBadge() {
+  const validCount = trackedDraft.filter((f) => (f.path || '').trim() !== '').length;
+  trackedTagEl.textContent = validCount > 0 ? `${validCount}개 사용 중` : '사용 안 함';
+  trackedEmptyEl.hidden = trackedDraft.length > 0;
+}
+
+async function inspectTrackedRow(item, infoEl) {
+  const target = (item.path || '').trim();
+  if (!target) {
+    infoEl.textContent = '추적할 폴더 경로를 입력하거나 [찾아보기]로 선택하세요. 비워 두면 저장 시 제외됩니다.';
+    infoEl.classList.remove('ok');
+    return;
+  }
+  const info = await api.storage.inspectTrackedDir(target);
+  // 대기 중 값이 바뀌었다면 무시
+  if ((item.path || '').trim() !== target) return;
+  if (info.exists) {
+    const more = info.truncated ? ' 이상' : '';
+    infoEl.textContent = `✓ 폴더 확인됨 · 파일 ${info.count.toLocaleString('ko-KR')}개${more} (하위 폴더 포함)`;
+    infoEl.classList.add('ok');
+  } else {
+    infoEl.textContent = '폴더를 찾을 수 없습니다. 실제 존재하는 폴더를 지정해 주세요.';
+    infoEl.classList.remove('ok');
+  }
+}
+
+function renderTrackedRows() {
+  trackedListEl.textContent = '';
+  updateTrackedBadge();
+
+  trackedDraft.forEach((item, idx) => {
+    const card = document.createElement('div');
+    card.className = 'tf-row-card';
+
+    const row = document.createElement('div');
+    row.className = 'tf-row-inputs';
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'tf-name-input';
+    nameInput.placeholder = '탭 이름';
+    nameInput.maxLength = 40;
+    nameInput.value = item.name || '';
+    nameInput.title = '편집 창 오른쪽에 표시될 탭 이름 (비워 두면 폴더 이름 사용)';
+
+    const pathEl = document.createElement('input');
+    pathEl.type = 'text';
+    pathEl.className = 'tf-path-input';
+    pathEl.placeholder = '예: C:\\업무문서\\2026년';
+    pathEl.autocomplete = 'off';
+    pathEl.spellcheck = false;
+    pathEl.value = item.path || '';
+
+    const browseBtn = document.createElement('button');
+    browseBtn.type = 'button';
+    browseBtn.className = 'st-btn';
+    browseBtn.textContent = '찾아보기';
+
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'tf-icon-btn';
+    upBtn.textContent = '↑';
+    upBtn.title = '탭 순서 위로';
+    upBtn.disabled = idx === 0;
+
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'tf-icon-btn';
+    downBtn.textContent = '↓';
+    downBtn.title = '탭 순서 아래로';
+    downBtn.disabled = idx === trackedDraft.length - 1;
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'tf-icon-btn danger';
+    delBtn.textContent = '×';
+    delBtn.title = '이 추적 폴더 탭 제거';
+
+    const infoEl = document.createElement('p');
+    infoEl.className = 'tf-row-info';
+
+    nameInput.addEventListener('input', () => {
+      item.name = nameInput.value;
+    });
+
+    let rowTimer = null;
+    pathEl.addEventListener('input', () => {
+      const prevDefault = basenameOfPath(item.path);
+      item.path = pathEl.value;
+      if (!nameInput.value.trim() || nameInput.value.trim() === prevDefault) {
+        item.name = basenameOfPath(item.path);
+        nameInput.value = item.name;
+      }
+      updateTrackedBadge();
+      clearTimeout(rowTimer);
+      rowTimer = setTimeout(() => inspectTrackedRow(item, infoEl), 220);
+    });
+
+    browseBtn.addEventListener('click', async () => {
+      const res = await api.storage.pickTrackedDir(item.path || '');
+      if (res && !res.canceled && res.path) {
+        const prevDefault = basenameOfPath(item.path);
+        item.path = res.path;
+        pathEl.value = res.path;
+        if (!item.name.trim() || item.name.trim() === prevDefault) {
+          item.name = res.defaultName || basenameOfPath(res.path);
+          nameInput.value = item.name;
+        }
+        updateTrackedBadge();
+        inspectTrackedRow(item, infoEl);
+        clearBanner(storageStatusEl);
+      }
+    });
+
+    upBtn.addEventListener('click', () => {
+      if (idx === 0) return;
+      const tmp = trackedDraft[idx - 1];
+      trackedDraft[idx - 1] = trackedDraft[idx];
+      trackedDraft[idx] = tmp;
+      renderTrackedRows();
+    });
+
+    downBtn.addEventListener('click', () => {
+      if (idx >= trackedDraft.length - 1) return;
+      const tmp = trackedDraft[idx + 1];
+      trackedDraft[idx + 1] = trackedDraft[idx];
+      trackedDraft[idx] = tmp;
+      renderTrackedRows();
+    });
+
+    delBtn.addEventListener('click', () => {
+      trackedDraft.splice(idx, 1);
+      renderTrackedRows();
+    });
+
+    row.append(nameInput, pathEl, browseBtn, upBtn, downBtn, delBtn);
+    card.append(row, infoEl);
+    trackedListEl.appendChild(card);
+
+    inspectTrackedRow(item, infoEl);
+  });
+}
+
+function paintTrackedFolders(payload, { force = false } = {}) {
+  const incoming = Array.isArray(payload.trackedFolders) ? payload.trackedFolders : [];
+  const nextJson = serializeTracked(incoming);
+  const untouched = appliedTrackedJson === null || serializeTracked(trackedDraft) === appliedTrackedJson;
+  appliedTrackedJson = nextJson;
+  if (!force && !untouched) return;
+  trackedDraft = incoming.map((f) => ({ id: f.id || '', name: f.name || '', path: f.path || '' }));
+  renderTrackedRows();
+}
+
+trackedPickAddBtn.addEventListener('click', async () => {
+  const lastPath = trackedDraft.length > 0 ? trackedDraft[trackedDraft.length - 1].path : '';
+  const res = await api.storage.pickTrackedDir(lastPath);
+  if (!res || res.canceled || !res.path) return;
+
+  const dup = trackedDraft.some((f) => (f.path || '').trim().toLowerCase() === res.path.trim().toLowerCase());
+  if (dup) {
+    setBanner(storageStatusEl, '이미 목록에 있는 폴더입니다. [저장 위치 적용]을 누르면 반영됩니다.');
+    return;
+  }
+  trackedDraft.push({
+    id: '',
+    name: res.defaultName || basenameOfPath(res.path),
+    path: res.path,
+  });
+  renderTrackedRows();
+  setBanner(storageStatusEl, `'${res.defaultName || res.path}' 폴더를 목록에 추가했습니다. [저장 위치 적용]을 누르면 반영됩니다.`);
+});
+
+trackedManualAddBtn.addEventListener('click', () => {
+  trackedDraft.push({ id: '', name: '', path: '' });
+  renderTrackedRows();
+  const inputs = trackedListEl.querySelectorAll('.tf-path-input');
+  if (inputs.length > 0) inputs[inputs.length - 1].focus();
+});
+
 api.storage.onData((payload) => {
   if (!payload) return;
   paintCurrentStorage(payload);
   refreshStoragePreview();
-  paintAiDocs(payload);
+  paintTrackedFolders(payload);
 });
 
 let inspectTimer = null;
@@ -124,100 +330,47 @@ resetBtn.addEventListener('click', () => {
   setBanner(storageStatusEl, '입력값을 기본 폴더로 되돌렸습니다. [저장 위치 적용]을 누르면 반영됩니다.');
 });
 
-// [저장 위치 적용] 하나로 메모 폴더와 AI 문서 폴더를 함께 적용한다.
-// AI 문서 폴더를 먼저 적용한다. 읽기만 하는 출처라 편집 중인 메모를 건드리지 않고, 폴더가 없으면
-// 여기서 멈춰 메모 폴더도 바꾸지 않는다(한쪽만 적용된 어정쩡한 상태를 만들지 않는다).
-// 바뀌지 않았으면 다시 적용하지 않는다. 적용할 때마다 폴더를 처음부터 다시 훑기 때문이다.
 storageSaveBtn.addEventListener('click', async () => {
   storageSaveBtn.disabled = true;
   try {
-    const aiDocsInput = aiDocsPathInput.value.trim();
-    let aiDocsNote = '';
-    if (aiDocsInput !== appliedAiDocsPath) {
-      const aiRes = await api.storage.saveAiDocs(aiDocsInput);
-      if (!aiRes || !aiRes.ok || !aiRes.payload) {
-        setBanner(storageStatusEl, `⚠️ AI 문서 폴더: ${(aiRes && aiRes.reason) || '적용하지 못했습니다.'}`, true);
+    const cleanedTracked = trackedDraft
+      .map((f) => ({
+        id: f.id || '',
+        name: (f.name || '').trim() || basenameOfPath(f.path),
+        path: (f.path || '').trim(),
+      }))
+      .filter((f) => f.path !== '');
+
+    let trackedNote = '';
+    if (serializeTracked(cleanedTracked) !== appliedTrackedJson) {
+      const tfRes = await api.storage.saveTrackedFolders(cleanedTracked);
+      if (!tfRes || !tfRes.ok || !tfRes.payload) {
+        setBanner(storageStatusEl, `⚠️ 추적 폴더: ${(tfRes && tfRes.reason) || '적용하지 못했습니다.'}`, true);
         return;
       }
-      paintAiDocs(aiRes.payload, { force: true });
-      aiDocsNote = aiRes.payload.aiDocsPath ? ' · AI 문서 폴더 적용됨' : ' · AI 문서 탭 사용 안 함';
+      paintTrackedFolders(tfRes.payload, { force: true });
+      const n = (tfRes.payload.trackedFolders || []).length;
+      trackedNote = n > 0 ? ` · 추적 폴더 탭 ${n}개 적용됨` : ' · 추적 폴더 탭 모두 해제됨';
+    } else if (cleanedTracked.length !== trackedDraft.length) {
+      // 빈 줄만 추가했다가 저장한 경우 화면 정리
+      trackedDraft = cleanedTracked;
+      renderTrackedRows();
     }
 
     const res = await api.storage.save({ customPath: pathInput.value.trim() });
     if (res && res.ok && res.payload) {
       paintCurrentStorage(res.payload, { force: true });
       refreshStoragePreview();
-      setBanner(storageStatusEl, `✓ 저장 위치를 적용했습니다. (${res.payload.activeDir})${aiDocsNote}`);
+      setBanner(storageStatusEl, `✓ 저장 설정을 적용했습니다. (${res.payload.activeDir})${trackedNote}`);
     } else {
       const reason = (res && res.reason) || '저장 위치를 변경하지 못했습니다.';
-      setBanner(storageStatusEl, `⚠️ ${reason}${aiDocsNote ? ` (AI 문서 폴더는 적용됨)` : ''}`, true);
+      setBanner(storageStatusEl, `⚠️ ${reason}${trackedNote ? ' (추적 폴더 탭은 적용됨)' : ''}`, true);
     }
   } catch {
-    setBanner(storageStatusEl, '⚠️ 저장 위치 변경 중 오류가 발생했습니다.', true);
+    setBanner(storageStatusEl, '⚠️ 저장 설정 적용 중 오류가 발생했습니다.', true);
   } finally {
     storageSaveBtn.disabled = false;
   }
-});
-
-/* ---------------------------------------------------------------- AI 문서 폴더 */
-
-// 적용은 아래 [저장 위치 적용] 버튼이 메모 폴더와 함께 한다(위 storageSaveBtn).
-const aiDocsTagEl = document.getElementById('ai-docs-tag');
-const aiDocsPathInput = document.getElementById('ai-docs-path');
-const aiDocsInfoEl = document.getElementById('ai-docs-info');
-const aiDocsPickBtn = document.getElementById('ai-docs-pick-btn');
-const aiDocsClearBtn = document.getElementById('ai-docs-clear-btn');
-
-// 메모 폴더와 같은 이유로, 아직 적용하지 않은 입력은 남겨 둔다.
-let appliedAiDocsPath = null;
-
-function paintAiDocs(payload, { force = false } = {}) {
-  const applied = payload.aiDocsPath || '';
-  aiDocsTagEl.textContent = applied ? '사용 중' : '사용 안 함';
-  const untouched = appliedAiDocsPath === null || aiDocsPathInput.value.trim() === appliedAiDocsPath;
-  appliedAiDocsPath = applied;
-  if (!force && !untouched) return;
-  aiDocsPathInput.value = applied;
-  refreshAiDocsPreview();
-}
-
-async function refreshAiDocsPreview() {
-  const target = aiDocsPathInput.value.trim();
-  if (!target) {
-    aiDocsInfoEl.textContent = '비워 두면 AI 문서 탭을 쓰지 않습니다.';
-    aiDocsInfoEl.classList.remove('ok');
-    return;
-  }
-  const info = await api.storage.inspectAiDocs(target);
-  if (info.exists) {
-    const more = info.truncated ? ' 이상' : '';
-    aiDocsInfoEl.textContent = `✓ 폴더 확인됨 · 문서 ${info.count.toLocaleString('ko-KR')}개${more} (하위 폴더 포함)`;
-    aiDocsInfoEl.classList.add('ok');
-  } else {
-    aiDocsInfoEl.textContent = '폴더를 찾을 수 없습니다. 이미 있는 폴더를 지정하세요.';
-    aiDocsInfoEl.classList.remove('ok');
-  }
-}
-
-let aiDocsInspectTimer = null;
-aiDocsPathInput.addEventListener('input', () => {
-  clearTimeout(aiDocsInspectTimer);
-  aiDocsInspectTimer = setTimeout(refreshAiDocsPreview, 250);
-});
-
-aiDocsPickBtn.addEventListener('click', async () => {
-  const res = await api.storage.pickAiDocsDir(aiDocsPathInput.value.trim());
-  if (res && !res.canceled && res.path) {
-    aiDocsPathInput.value = res.path;
-    refreshAiDocsPreview();
-    clearBanner(storageStatusEl);
-  }
-});
-
-aiDocsClearBtn.addEventListener('click', () => {
-  aiDocsPathInput.value = '';
-  refreshAiDocsPreview();
-  setBanner(storageStatusEl, 'AI 문서 폴더를 비웠습니다. [저장 위치 적용]을 누르면 AI 문서 탭을 쓰지 않습니다.');
 });
 
 /* ================================================================ 2. 단축키 */

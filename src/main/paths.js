@@ -19,12 +19,53 @@ const AI_WORKDIR = path.join(LOCAL_DEFAULT_DIR, 'ai-workdir');
 const DEFAULT_STORAGE_CONFIG = {
   // 비워 두면 LOCAL_DEFAULT_DIR을 쓰고, 직접 적으면 그 경로(로컬 폴더·OneDrive 등)를 쓴다.
   customPath: '',
-  // AI가 만든 문서를 읽기 전용으로 보여 줄 폴더(하위 폴더까지 훑는다). 비워 두면 AI 문서 탭을 쓰지 않는다.
+  // 탭으로 등록해 최근 파일·문서를 읽기 전용으로 추적할 폴더 목록([{ id, name, path }]).
   // 메모 폴더와 달리 PC마다 경로가 다를 수 있어, 동기화되는 settings.json이 아니라 여기(로컬)에 둔다.
-  aiDocsPath: '',
+  trackedFolders: [],
 };
 
-const storageConfig = { ...DEFAULT_STORAGE_CONFIG };
+const storageConfig = {
+  customPath: '',
+  trackedFolders: [],
+};
+
+function makeTrackedFolderId() {
+  return `tf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function normalizeTrackedDir(rawPath) {
+  if (typeof rawPath !== 'string') return '';
+  return rawPath.trim().replace(/^"(.*)"$/, '$1').replace(/[\\/]+$/, '');
+}
+
+function normalizeTrackedFolders(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const result = [];
+  const seenPaths = new Set();
+  const seenIds = new Set();
+
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const normPath = normalizeTrackedDir(item.path);
+    if (!normPath) continue;
+    const pathKey = path.resolve(normPath).toLowerCase();
+    if (seenPaths.has(pathKey)) continue;
+    seenPaths.add(pathKey);
+
+    let id = typeof item.id === 'string' ? item.id.trim() : '';
+    if (!id || seenIds.has(id)) id = makeTrackedFolderId();
+    seenIds.add(id);
+
+    const rawName = typeof item.name === 'string' ? item.name.trim() : '';
+    const fallbackName = path.basename(normPath) || normPath;
+    result.push({
+      id,
+      name: (rawName || fallbackName).slice(0, 40),
+      path: normPath,
+    });
+  }
+  return result;
+}
 
 // 사용자가 실수로 상위 데이터 폴더가 아니라 그 안의 notes 하위 폴더를 골랐다면 한 단계 위로 바로잡는다.
 function normalizeStorageDir(rawPath) {
@@ -64,25 +105,33 @@ function loadStorageConfig() {
         }
         const normalized = normalizeStorageDir(raw);
         storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
-        storageConfig.aiDocsPath = typeof parsed.aiDocsPath === 'string' ? parsed.aiDocsPath.trim() : '';
+        if (Array.isArray(parsed.trackedFolders)) {
+          storageConfig.trackedFolders = normalizeTrackedFolders(parsed.trackedFolders);
+        } else if (typeof parsed.aiDocsPath === 'string' && parsed.aiDocsPath.trim()) {
+          // 이전 단일 'AI 문서 폴더(aiDocsPath)' 설정을 첫 번째 추적 폴더 탭으로 자동 이관한다.
+          storageConfig.trackedFolders = normalizeTrackedFolders([{ path: parsed.aiDocsPath }]);
+        } else {
+          storageConfig.trackedFolders = [];
+        }
         return;
       }
     }
   } catch (err) {
     console.warn('저장 위치 설정을 읽지 못해 기본 경로로 시작합니다:', err.message);
   }
-  Object.assign(storageConfig, DEFAULT_STORAGE_CONFIG);
+  storageConfig.customPath = '';
+  storageConfig.trackedFolders = [];
 }
 
-// 넘어온 항목만 바꾼다. 메모 폴더를 바꿀 때 AI 문서 폴더가, AI 문서 폴더를 바꿀 때 메모 폴더가 지워지지 않게 한다.
+// 넘어온 항목만 바꾼다. 메모 폴더를 바꿀 때 추적 폴더가, 추적 폴더를 바꿀 때 메모 폴더가 지워지지 않게 한다.
 function saveStorageConfig(next) {
   const patch = typeof next === 'string' ? { customPath: next } : next || {};
   if ('customPath' in patch) {
     const normalized = normalizeStorageDir(patch.customPath);
     storageConfig.customPath = isSamePath(normalized, LOCAL_DEFAULT_DIR) ? '' : normalized;
   }
-  if ('aiDocsPath' in patch) {
-    storageConfig.aiDocsPath = typeof patch.aiDocsPath === 'string' ? patch.aiDocsPath : '';
+  if ('trackedFolders' in patch) {
+    storageConfig.trackedFolders = normalizeTrackedFolders(patch.trackedFolders);
   }
 
   fs.mkdirSync(LOCAL_DEFAULT_DIR, { recursive: true });
@@ -96,7 +145,7 @@ function getStorageConfig() {
     defaultPath: LOCAL_DEFAULT_DIR,
     activeDir,
     isDefault: !storageConfig.customPath,
-    aiDocsPath: storageConfig.aiDocsPath,
+    trackedFolders: storageConfig.trackedFolders.map((f) => ({ ...f })),
   };
 }
 
@@ -216,6 +265,9 @@ module.exports = {
   STORAGE_CONFIG_PATH,
   AI_WORKDIR,
   PRELOAD_PATH,
+  makeTrackedFolderId,
+  normalizeTrackedDir,
+  normalizeTrackedFolders,
   normalizeStorageDir,
   loadStorageConfig,
   saveStorageConfig,

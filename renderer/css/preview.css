@@ -130,3 +130,34 @@
 }
 
 .md-body del { color: var(--ink-faint); }
+
+/* 마크다운 문서 상단 YAML 프론트매터 표시 */
+.md-body .md-frontmatter {
+  margin: 0 0 1.5em;
+  padding: 10px 14px;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--hover);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.md-body .md-fm-row {
+  display: flex;
+  gap: 10px;
+  padding: 1.5px 0;
+}
+
+.md-body .md-fm-row dt {
+  flex: none;
+  min-width: 72px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.md-body .md-fm-row dd {
+  margin: 0;
+  color: var(--ink);
+  word-break: break-word;
+}

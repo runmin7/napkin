@@ -7,7 +7,7 @@
 const { app, BrowserWindow, nativeImage, screen, shell } = require('electron');
 const { settings, saveSettings } = require('./settings-store');
 const { PRELOAD_PATH, rendererFile, assetFile } = require('./paths');
-const { SETTINGS, AI_SETTINGS, STORAGE, AI_DOCS } = require('../../shared/channels');
+const { SETTINGS, AI_SETTINGS, STORAGE, FOLDERS } = require('../../shared/channels');
 
 // 목록 패널 너비. 목록은 늘 붙어 있으므로 창을 만들 때 더하고, 창 크기를 기록할 때 뺀다.
 // renderer/css/editor.css의 .side-list width와 반드시 같아야 한다. 어긋나면 편집 영역이 밀린다.
@@ -20,8 +20,8 @@ const TITLEBAR_GRIP = 40;
 let editorWin = null;
 let settingsWin = null;
 let pendingSettingsTab = 'storage';
-// 편집 창 왼쪽의 AI 문서 보기 iframe이 옮겨 가도 되는 유일한 주소(지금 보여 주는 html 문서). session이 정한다.
-let aiFrameAllowedUrl = '';
+// 편집 창 왼쪽의 문서 보기 iframe이 옮겨 가도 되는 유일한 주소(지금 보여 주는 html 문서). session이 정한다.
+let docFrameAllowedUrl = '';
 let isQuitting = false;
 let trayAvailable = true;
 
@@ -155,28 +155,31 @@ function createEditor() {
     e.preventDefault();
     openExternalSafely(url);
   });
-  // AI 문서(html)는 왼쪽 보기 영역의 iframe 안에서 돈다. 그 iframe은 지금 보여 주는 문서 자신
+  // 추적 폴더의 html 문서는 왼쪽 보기 영역의 iframe 안에서 돈다. 그 iframe은 지금 보여 주는 문서 자신
   // (목차 링크 등)과 비우기(about:blank)로만 움직일 수 있고, 그 밖의 링크는 기본 브라우저로 넘긴다.
   editorWin.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return; // 메인 프레임은 위 will-navigate가 막는다.
     if (e.url === 'about:blank') return;
-    if (aiFrameAllowedUrl && urlWithoutHash(e.url) === urlWithoutHash(aiFrameAllowedUrl)) return;
+    if (docFrameAllowedUrl && urlWithoutHash(e.url) === urlWithoutHash(docFrameAllowedUrl)) return;
     e.preventDefault();
     openExternalSafely(e.url);
   });
   // 그 iframe은 출처가 달라(sandbox) 안에서 누른 키가 편집 창 문서로 올라오지 않는다. html 문서를 한 번
-  // 클릭하면 Esc(닫기)·Ctrl+E(원문 보기)가 먹지 않게 되므로, 이 두 키만 여기서 잡아 화면에 전한다.
+  // 클릭하면 Esc·Ctrl+E·Ctrl+F·F3·Ctrl+G가 먹지 않게 되므로, 여기서 잡아 화면에 전한다.
   editorWin.webContents.on('before-input-event', (e, input) => {
-    if (!aiFrameAllowedUrl || input.type !== 'keyDown') return;
+    if (!docFrameAllowedUrl || input.type !== 'keyDown') return;
     const frame = editorWin.webContents.focusedFrame;
     if (!frame || !frame.parent) return; // 커서가 iframe 안에 있을 때만. 나머지는 화면이 직접 받는다.
-    const plain = !input.alt && !input.shift && !input.meta;
+    const noAltMeta = !input.alt && !input.meta;
     let key = null;
-    if (input.key === 'Escape' && plain && !input.control) key = 'escape';
-    else if (input.code === 'KeyE' && plain && input.control) key = 'toggle';
+    if (input.key === 'Escape' && noAltMeta && !input.shift && !input.control) key = 'escape';
+    else if (input.code === 'KeyE' && noAltMeta && !input.shift && input.control) key = 'toggle';
+    else if (input.code === 'KeyF' && noAltMeta && !input.shift && input.control) key = 'find';
+    else if (input.code === 'F3' && noAltMeta && !input.control) key = input.shift ? 'find-prev' : 'find-next';
+    else if (input.code === 'KeyG' && noAltMeta && input.control) key = input.shift ? 'find-prev' : 'find-next';
     if (!key) return;
     e.preventDefault();
-    editorWin.webContents.send(AI_DOCS.KEY, key);
+    editorWin.webContents.send(FOLDERS.KEY, key);
   });
 
   // 브라우저나 폴더 등 다른 프로그램으로 포커스가 넘어가는 순간 저장한다.
@@ -312,15 +315,130 @@ function sendToStorage(payload) {
   if (alive(settingsWin)) settingsWin.webContents.send(STORAGE.DATA, payload);
 }
 
-/* ---------------------------------------------------------------- AI 문서 보기 (편집 창 왼쪽) */
+/* ---------------------------------------------------------------- 문서 보기 (편집 창 왼쪽) */
 
 function urlWithoutHash(url) {
   const at = url.indexOf('#');
   return at === -1 ? url : url.slice(0, at);
 }
 
-function setAiFrameAllowedUrl(url) {
-  aiFrameAllowedUrl = url || '';
+function setDocFrameAllowedUrl(url) {
+  docFrameAllowedUrl = url || '';
+}
+
+function currentDocFrame() {
+  if (!alive(editorWin) || !docFrameAllowedUrl) return null;
+  const target = urlWithoutHash(docFrameAllowedUrl);
+  const frame = editorWin.webContents.mainFrame.frames.find(
+    (f) => f && !f.isDestroyed() && f.url && urlWithoutHash(f.url) === target
+  );
+  return frame || null;
+}
+
+// sandbox iframe 안의 html 문서는 렌더러에서 직접 접근할 수 없다(allow-same-origin 미부여).
+// 메인에서 해당 자식 프레임에만 CSS Custom Highlight API로 검색어를 칠해 DOM 훼손 없이 찾아 준다.
+async function findInDocFrame({ query = '', step = 0 } = {}) {
+  const frame = currentDocFrame();
+  if (!frame) return { active: 0, total: 0 };
+  const q = typeof query === 'string' ? query : '';
+  const delta = Number(step) || 0;
+  const script = `(() => {
+    const query = ${JSON.stringify(q)};
+    const step = ${JSON.stringify(delta)};
+    if (!window.CSS || !CSS.highlights) return { active: 0, total: 0 };
+
+    if (!query) {
+      CSS.highlights.delete('qn-find');
+      CSS.highlights.delete('qn-find-active');
+      window.__qnFind = null;
+      return { active: 0, total: 0 };
+    }
+
+    if (!document.querySelector('style[data-qn-find-style]')) {
+      const st = document.createElement('style');
+      st.setAttribute('data-qn-find-style', '1');
+      st.textContent =
+        '::highlight(qn-find){background:#ff9632;color:#1d2126;}' +
+        '::highlight(qn-find-active){background:#d94e00;color:#ffffff;}';
+      (document.head || document.documentElement).appendChild(st);
+    }
+
+    let state = window.__qnFind;
+    if (!state || state.query !== query || step === 0) {
+      const needle = query.toLowerCase();
+      const ranges = [];
+      const root = document.body || document.documentElement;
+      if (root) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            const p = node.parentElement;
+            if (!p) return NodeFilter.FILTER_REJECT;
+            const tag = p.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        });
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.nodeValue;
+          if (!text) continue;
+          const lower = text.toLowerCase();
+          let pos = 0;
+          let idx = lower.indexOf(needle, pos);
+          while (idx !== -1) {
+            const range = new Range();
+            range.setStart(node, idx);
+            range.setEnd(node, idx + query.length);
+            ranges.push(range);
+            pos = idx + query.length;
+            idx = lower.indexOf(needle, pos);
+          }
+        }
+      }
+      state = { query, ranges, index: 0 };
+      window.__qnFind = state;
+    } else if (state.ranges.length > 0) {
+      state.index = (state.index + step + state.ranges.length) % state.ranges.length;
+    }
+
+    const { ranges, index } = state;
+    if (ranges.length === 0) {
+      CSS.highlights.delete('qn-find');
+      CSS.highlights.delete('qn-find-active');
+      return { active: 0, total: 0 };
+    }
+
+    CSS.highlights.set('qn-find', new Highlight(...ranges));
+    const current = ranges[index];
+    CSS.highlights.set('qn-find-active', new Highlight(current));
+    const el = current.startContainer && current.startContainer.parentElement;
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return { active: index + 1, total: ranges.length };
+  })()`;
+
+  try {
+    return await frame.executeJavaScript(script, true);
+  } catch {
+    return { active: 0, total: 0 };
+  }
+}
+
+function clearDocFrameFind() {
+  const frame = currentDocFrame();
+  if (!frame) return;
+  frame
+    .executeJavaScript(
+      `(() => {
+        if (window.CSS && CSS.highlights) {
+          CSS.highlights.delete('qn-find');
+          CSS.highlights.delete('qn-find-active');
+        }
+        window.__qnFind = null;
+      })()`,
+      true
+    )
+    .catch(() => {});
 }
 
 function flushPendingSettingsTab() {
@@ -354,5 +472,7 @@ module.exports = {
   sendToStorage,
   flushPendingSettingsTab,
 
-  setAiFrameAllowedUrl,
+  setDocFrameAllowedUrl,
+  findInDocFrame,
+  clearDocFrameFind,
 };

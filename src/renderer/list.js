@@ -1,32 +1,63 @@
-// 편집 창 오른쪽에 늘 붙어 있는 메모 목록 패널.
+// 편집 창 오른쪽에 늘 붙어 있는 메모 · 다중 추적 폴더 목록 패널.
 //
-// 편집 창과 같은 문서 안에서 돌지만 서로를 직접 부르지는 않는다. 바깥에 내주는 것은
-// createNotePanel이 돌려주는 객체뿐이다.
+// [메모] 탭 옆에 원하는 폴더들을 탭으로 자유롭게 추가해 최근 파일·문서를 추적한다.
+// 기본은 폴더 구분 없는 평면 최신순 목록이며, 하위 폴더 검색(자동완성)·폴더별 묶음·날짜 정렬/기간 필터를 지원한다.
 
 import { prettyAccelerator } from './keycapture.js';
 
-// 탭마다 다른 검색 안내와 바닥 안내. AI 문서는 읽기 전용이라 삭제 안내가 없다.
-const TAB_TEXT = {
-  notes: { placeholder: '제목과 내용에서 찾기', foot: '클릭 열기 · Delete 삭제 · 우클릭 메뉴' },
-  aiDocs: { placeholder: 'AI 문서 제목·경로·내용에서 찾기', foot: '클릭·↑↓ 왼쪽에 보기 · 우클릭 메뉴 · 읽기 전용' },
+const NOTES_TEXT = {
+  placeholder: '제목과 내용에서 찾기',
+  foot: '클릭 열기 · Delete 삭제 · 우클릭 메뉴',
 };
 
-// 내 메모로 복사가 안 됐을 때 알릴 말. 'unsaved'는 메인이 이미 대화상자로 알렸으므로 따로 말하지 않는다.
-const COPY_MESSAGE = {
-  empty: '빈 문서는 복사하지 않습니다',
-  missing: '문서를 찾을 수 없습니다. 목록을 다시 읽습니다',
-  'too-large': '너무 큰 문서라 복사하지 않았습니다',
-  'read-failed': '문서를 읽지 못했습니다. 잠시 뒤 다시 시도하세요',
-  'write-failed': '메모로 저장하지 못했습니다',
+const FOLDER_TEXT = {
+  placeholder: '전체/현재 폴더에서 파일명·경로·내용 찾기',
+  foot: '클릭·Enter 열기 · ↑↓ 선택 · 탭 우클릭 관리',
 };
 
-// onOpenAiDoc: AI 문서를 왼쪽에 띄워 달라는 요청. 편집 창이 보기(ai-view.js)로 잇는다.
-export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api.aiDocs.open(id) } = {}) {
+// 긴 하위 경로에서 정작 중요한 맨 끝 폴더명이 잘리지 않도록 앞쪽 상위 경로를 줄인다.
+export function formatTailPath(rawPath, maxLen = 28) {
+  if (!rawPath || rawPath.length <= maxLen) return rawPath || '';
+  const parts = rawPath.split('/');
+  if (parts.length <= 1) return rawPath;
+  let tail = parts[parts.length - 1];
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    const candidate = `${parts[i]}/${tail}`;
+    if (candidate.length + 2 > maxLen) break;
+    tail = candidate;
+  }
+  return `…/${tail}`;
+}
+
+function describeFolderFilter(filter) {
+  if (!filter) return '';
+  if (filter === '__root__') return '(최상위 폴더)';
+  if (filter.startsWith('__match__:')) {
+    return `'${filter.slice('__match__:'.length)}' 포함 폴더`;
+  }
+  return formatTailPath(filter, 24);
+}
+
+export function createNotePanel({
+  onNotice = () => {},
+  onOpenFolderDoc = () => {},
+  onTabChange = () => {},
+} = {}) {
   const panelEl = document.getElementById('side-list');
+  const tabsEl = document.getElementById('side-tabs');
+  const addTabBtn = document.getElementById('side-tab-add');
   const searchEl = document.getElementById('search');
+  const toolsEl = document.getElementById('folder-list-tools');
+  const comboEl = document.getElementById('subfolder-combo');
+  const subfolderInput = document.getElementById('subfolder-input');
+  const subfolderClearBtn = document.getElementById('subfolder-clear');
+  const subfolderDropdownEl = document.getElementById('subfolder-dropdown');
+  const groupToggleBtn = document.getElementById('folder-group-toggle');
+  const sortSelectEl = document.getElementById('folder-sort');
+  const dateFilterEl = document.getElementById('folder-date-filter');
+  const refreshBtn = document.getElementById('folder-refresh-btn');
   const bodyEl = document.getElementById('body');
   const footEl = document.getElementById('side-foot');
-  const tabButtons = [...panelEl.querySelectorAll('.side-tab')];
 
   let data = { favorites: [], others: [], query: '' };
   let visible = [];
@@ -34,20 +65,417 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
   let currentId = null;
   let menuEl = null;
 
-  // AI 문서 탭. 메모와 id 체계가 달라서(AI 문서 id는 폴더 기준 상대 경로) 선택 상태도 따로 든다.
+  // activeTab은 'notes' 또는 추적 폴더 탭 id('tf-...')
   let activeTab = 'notes';
-  let aiData = { state: 'unset', root: '', items: [], query: '', truncated: false, cut: false };
-  let aiVisible = [];
-  let aiSelectedId = null;
-  // 방향키로 훑을 때 잠깐 모았다가 여는 타이머(scheduleAiOpen). 보기를 닫으면 취소한다(cancelAiOpen).
-  let aiOpenTimer = null;
-  // 탭을 오가도 각자 치던 검색어가 남아 있게 한다.
-  const tabQuery = { notes: '', aiDocs: '' };
+  let notesSearchQuery = '';
+  let renamingTabId = null;
 
-  /* ------------------------------------------------------------ 그리기 */
+  let folderData = {
+    state: 'unset',
+    tabs: [],
+    activeFolderId: '',
+    folderName: '',
+    root: '',
+    items: [],
+    folders: [],
+    totalFiles: 0,
+    folderFilter: '',
+    query: '',
+    sortBy: 'mtime-desc',
+    dateFilter: 'all',
+    truncated: false,
+    cut: false,
+  };
+  let folderVisible = [];
+  // 폴더 탭별 클라이언트 표시 상태(선택 항목, 폴더별 묶음 여부, 접힌 하위 폴더)
+  const folderUiMap = new Map();
+  let previewTimer = null;
 
-  function formatTime(mtime) {
-    const d = new Date(mtime);
+  // 하위 폴더 검색 드롭다운 상태
+  let dropdownOpen = false;
+  let dropdownOptions = [];
+  let dropdownFocusIdx = 0;
+
+  function uiStateOf(folderId) {
+    if (!folderId) return { selectedId: null, groupByFolder: false, collapsed: new Set(), searchText: '' };
+    let st = folderUiMap.get(folderId);
+    if (!st) {
+      st = { selectedId: null, groupByFolder: false, collapsed: new Set(), searchText: '' };
+      folderUiMap.set(folderId, st);
+    }
+    return st;
+  }
+
+  function isFolderMode() {
+    return activeTab !== 'notes';
+  }
+
+  /* ------------------------------------------------------------ 탭 바 그리기와 관리 */
+
+  tabsEl.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        tabsEl.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  function paintTabs() {
+    for (const child of [...tabsEl.children]) {
+      if (child !== addTabBtn) child.remove();
+    }
+
+    const notesBtn = document.createElement('button');
+    notesBtn.type = 'button';
+    notesBtn.className = 'side-tab' + (activeTab === 'notes' ? ' on' : '');
+    notesBtn.dataset.tab = 'notes';
+    notesBtn.setAttribute('role', 'tab');
+    notesBtn.setAttribute('aria-selected', activeTab === 'notes' ? 'true' : 'false');
+    notesBtn.textContent = '메모';
+    notesBtn.addEventListener('click', () => switchTab('notes'));
+    tabsEl.insertBefore(notesBtn, addTabBtn);
+
+    for (const tab of folderData.tabs || []) {
+      if (renamingTabId === tab.id) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'tab-rename-input';
+        input.value = tab.name;
+        input.maxLength = 40;
+        let finished = false;
+        const commit = async (save) => {
+          if (finished) return;
+          finished = true;
+          const nextName = input.value.trim();
+          renamingTabId = null;
+          if (save && nextName && nextName !== tab.name) {
+            await api.folders.renameTab(tab.id, nextName);
+            onNotice('탭 이름을 변경했습니다 ✓');
+          } else {
+            paintTabs();
+          }
+        };
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            commit(true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            commit(false);
+          }
+        });
+        input.addEventListener('blur', () => commit(true));
+        tabsEl.insertBefore(input, addTabBtn);
+        requestAnimationFrame(() => {
+          input.focus();
+          input.select();
+        });
+        continue;
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const on = activeTab === tab.id;
+      btn.className = 'side-tab folder-tab' + (on ? ' on' : '');
+      btn.dataset.tab = tab.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.textContent = tab.name;
+      btn.title = `${tab.name}\n${tab.path}\n(우클릭하여 탭 이름 변경·폴더 열기·제거)`;
+      btn.addEventListener('click', () => switchTab(tab.id));
+      btn.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        renamingTabId = tab.id;
+        paintTabs();
+      });
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openFolderTabMenu(tab, e.clientX, e.clientY);
+      });
+      tabsEl.insertBefore(btn, addTabBtn);
+    }
+  }
+
+  addTabBtn.addEventListener('click', async () => {
+    const res = await api.folders.addTab();
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      if (res.reason) onNotice(`폴더 추가 실패: ${res.reason}`);
+      return;
+    }
+    if (res.folder && res.folder.id) {
+      switchTab(res.folder.id);
+      onNotice(
+        res.existed
+          ? `이미 등록된 폴더 탭입니다: ${res.folder.name}`
+          : `폴더 탭을 추가했습니다: ${res.folder.name}`
+      );
+    }
+  });
+
+  function openFolderTabMenu(tab, x, y) {
+    showMenu(x, y, (add, separator) => {
+      add('탭 이름 바꾸기', () => {
+        renamingTabId = tab.id;
+        paintTabs();
+      });
+      add('탐색기에서 폴더 열기', () => api.folders.openRoot(tab.id));
+      add('목록 새로고침', () => api.folders.refresh(tab.id));
+      separator();
+      add('추적 폴더 설정…', () => api.editor.openSettings());
+      add(
+        '탭 제거',
+        async () => {
+          const wasActive = activeTab === tab.id;
+          const res = await api.folders.removeTab(tab.id);
+          if (res && res.ok) {
+            folderUiMap.delete(tab.id);
+            if (wasActive) {
+              const nextTab = res.remaining && res.remaining.length > 0 ? res.remaining[0].id : 'notes';
+              switchTab(nextTab, { force: true });
+            }
+            onNotice(`'${tab.name}' 탭을 제거했습니다 (원본 파일은 유지됨)`);
+          }
+        },
+        'danger'
+      );
+    });
+  }
+
+  /* ------------------------------------------------------------ 하위 폴더 검색 콤보박스 */
+
+  function syncSubfolderInputDisplay() {
+    if (dropdownOpen) return;
+    const filter = folderData.folderFilter || '';
+    const total = folderData.totalFiles || 0;
+    const folderCount = (folderData.folders || []).length;
+    if (filter) {
+      subfolderInput.value = describeFolderFilter(filter);
+      subfolderInput.title = filter === '__root__' ? '(최상위 폴더)' : filter.replace(/^__match__:/, '');
+      subfolderInput.classList.add('filtered');
+      subfolderClearBtn.hidden = false;
+    } else {
+      subfolderInput.value = '';
+      subfolderInput.title = '클릭하거나 폴더명을 입력해 원하는 하위 폴더만 골라 봅니다';
+      subfolderInput.placeholder =
+        folderCount > 1 ? `전체 폴더 (${total}) · 폴더 검색` : `전체 폴더 (${total})`;
+      subfolderInput.classList.remove('filtered');
+      subfolderClearBtn.hidden = true;
+    }
+  }
+
+  function applySubfolderFilter(nextFilter) {
+    closeDropdown(false);
+    if (!isFolderMode()) return;
+    api.folders.setFolder(activeTab, nextFilter);
+  }
+
+  function buildDropdownOptions(rawQuery) {
+    const q = (rawQuery || '').trim().toLowerCase();
+    const folders = folderData.folders || [];
+    const opts = [];
+
+    if (!q) {
+      opts.push({
+        value: '',
+        label: '전체 폴더',
+        title: '하위 폴더 구분 없이 전체 파일 보기',
+        count: folderData.totalFiles || 0,
+      });
+      for (const f of folders) {
+        const isRoot = f.dir === '';
+        opts.push({
+          value: isRoot ? '__root__' : f.dir,
+          label: isRoot ? '(최상위 폴더)' : formatTailPath(f.dir, 30),
+          title: f.dir || '(최상위 폴더)',
+          count: f.count,
+        });
+      }
+      return opts;
+    }
+
+    const matched = folders.filter((f) => {
+      const target = f.dir === '' ? '(최상위 폴더)' : f.dir.toLowerCase();
+      return target.includes(q);
+    });
+
+    if (matched.length > 1) {
+      opts.push({
+        value: `__match__:${rawQuery.trim()}`,
+        label: `'${rawQuery.trim()}' 포함 폴더 모두 보기`,
+        title: `하위 경로에 '${rawQuery.trim()}'이(가) 들어간 모든 파일`,
+        count: null,
+      });
+    }
+
+    for (const f of matched) {
+      const isRoot = f.dir === '';
+      opts.push({
+        value: isRoot ? '__root__' : f.dir,
+        label: isRoot ? '(최상위 폴더)' : formatTailPath(f.dir, 30),
+        title: f.dir || '(최상위 폴더)',
+        count: f.count,
+      });
+    }
+    return opts;
+  }
+
+  function renderDropdown() {
+    dropdownOptions = buildDropdownOptions(subfolderInput.value);
+    dropdownFocusIdx = Math.min(Math.max(dropdownFocusIdx, 0), Math.max(dropdownOptions.length - 1, 0));
+    subfolderDropdownEl.textContent = '';
+
+    if (dropdownOptions.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'subfolder-empty';
+      empty.textContent = '일치하는 하위 폴더가 없습니다.';
+      subfolderDropdownEl.appendChild(empty);
+      return;
+    }
+
+    dropdownOptions.forEach((opt, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        'subfolder-opt' +
+        (idx === dropdownFocusIdx ? ' focused' : '') +
+        (opt.value === (folderData.folderFilter || '') ? ' selected' : '');
+      btn.title = opt.title;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'subfolder-opt-name';
+      nameSpan.textContent = opt.label;
+      btn.appendChild(nameSpan);
+
+      if (opt.count !== null && opt.count !== undefined) {
+        const countSpan = document.createElement('span');
+        countSpan.className = 'subfolder-opt-count';
+        countSpan.textContent = String(opt.count);
+        btn.appendChild(countSpan);
+      }
+
+      btn.addEventListener('mousedown', (e) => {
+        // blur보다 먼저 선택을 확정한다.
+        e.preventDefault();
+        applySubfolderFilter(opt.value);
+      });
+      subfolderDropdownEl.appendChild(btn);
+    });
+
+    const focusedEl = subfolderDropdownEl.querySelector('.subfolder-opt.focused');
+    if (focusedEl) focusedEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openDropdown() {
+    if (!isFolderMode() || folderData.state !== 'ok') return;
+    if (!dropdownOpen) {
+      dropdownOpen = true;
+      subfolderInput.value = '';
+      subfolderInput.placeholder = '하위 폴더명 입력…';
+      subfolderClearBtn.hidden = true;
+      dropdownFocusIdx = 0;
+    }
+    subfolderDropdownEl.hidden = false;
+    renderDropdown();
+  }
+
+  function closeDropdown(restoreBlur = false) {
+    if (!dropdownOpen) return false;
+    dropdownOpen = false;
+    subfolderDropdownEl.hidden = true;
+    subfolderDropdownEl.textContent = '';
+    syncSubfolderInputDisplay();
+    if (restoreBlur && document.activeElement === subfolderInput) {
+      subfolderInput.blur();
+    }
+    return true;
+  }
+
+  subfolderInput.addEventListener('focus', () => openDropdown());
+  subfolderInput.addEventListener('click', () => openDropdown());
+  subfolderInput.addEventListener('input', () => {
+    if (!dropdownOpen) openDropdown();
+    dropdownFocusIdx = 0;
+    renderDropdown();
+  });
+  subfolderInput.addEventListener('keydown', (e) => {
+    if (!dropdownOpen) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (dropdownOptions.length === 0) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      dropdownFocusIdx = (dropdownFocusIdx + step + dropdownOptions.length) % dropdownOptions.length;
+      renderDropdown();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (dropdownOptions[dropdownFocusIdx]) {
+        applySubfolderFilter(dropdownOptions[dropdownFocusIdx].value);
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDropdown(true);
+    }
+  });
+
+  subfolderClearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!isFolderMode()) return;
+    api.folders.setFolder(activeTab, '');
+  });
+
+  /* ------------------------------------------------------------ 날짜 정렬·기간·묶음 도구 바 */
+
+  sortSelectEl.addEventListener('change', () => {
+    if (!isFolderMode()) return;
+    api.folders.setSort(activeTab, sortSelectEl.value);
+  });
+
+  dateFilterEl.addEventListener('change', () => {
+    if (!isFolderMode()) return;
+    api.folders.setDateFilter(activeTab, dateFilterEl.value);
+  });
+
+  groupToggleBtn.addEventListener('click', () => {
+    if (!isFolderMode()) return;
+    const st = uiStateOf(activeTab);
+    st.groupByFolder = !st.groupByFolder;
+    renderFolderDocs();
+  });
+
+  refreshBtn.addEventListener('click', () => {
+    if (!isFolderMode()) return;
+    api.folders.refresh(activeTab);
+  });
+
+  function paintFolderTools() {
+    const showTools = isFolderMode() && folderData.state === 'ok';
+    toolsEl.hidden = !showTools;
+    if (!showTools) {
+      closeDropdown(false);
+      return;
+    }
+    const st = uiStateOf(activeTab);
+    sortSelectEl.value = folderData.sortBy || 'mtime-desc';
+    dateFilterEl.value = folderData.dateFilter || 'all';
+    groupToggleBtn.classList.toggle('on', st.groupByFolder);
+    syncSubfolderInputDisplay();
+    if (dropdownOpen) renderDropdown();
+  }
+
+  /* ------------------------------------------------------------ 메모 목록 그리기 */
+
+  function formatTime(ms) {
+    const d = new Date(ms);
     const now = new Date();
     const sameDay =
       d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
@@ -55,13 +483,18 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     return d.toLocaleDateString('ko-KR', { year: '2-digit', month: '2-digit', day: '2-digit' });
   }
 
-  function buildRow(note) {
+  function formatBytesShort(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n}B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)}KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  }
+
+  function buildNoteRow(note) {
     const row = document.createElement('div');
     row.className = 'row';
-    // 행이 포커스를 받아야 Delete 같은 키를 목록 쪽에서 해석할 수 있다.
     row.tabIndex = 0;
     if (note.id === selectedId) row.classList.add('selected');
-    // 지금 편집 중인 메모는 따로 표시해 둔다. 목록만 훑다가 제자리를 잃지 않도록.
     if (note.id === currentId) row.classList.add('current');
     row.dataset.id = note.id;
 
@@ -120,14 +553,12 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     main.append(title, meta);
     row.append(star, main, remove);
 
-    // 한 번 클릭하면 바로 열린다. 다만 포커스는 목록에 남겨 둔다.
-    // 포커스가 본문으로 넘어가면 이어서 누르는 Delete가 글자를 지워 버린다.
-    row.addEventListener('click', () => open(note.id));
-    row.addEventListener('keydown', onRowKey);
+    row.addEventListener('click', () => openNote(note.id));
+    row.addEventListener('keydown', onNoteRowKey);
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      select(note.id);
-      openMenu(note, e.clientX, e.clientY);
+      selectNote(note.id);
+      openNoteMenu(note, e.clientX, e.clientY);
     });
 
     return row;
@@ -140,10 +571,10 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     return el;
   }
 
-  function onRowKey(e) {
+  function onNoteRowKey(e) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (selectedId) open(selectedId);
+      if (selectedId) openNote(selectedId);
       return;
     }
     if (e.key === 'Delete') {
@@ -158,21 +589,20 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
   }
 
   function render() {
-    if (activeTab === 'aiDocs') {
-      renderAiDocs();
+    paintTabs();
+    if (isFolderMode()) {
+      renderFolderDocs();
       return;
     }
+    toolsEl.hidden = true;
+    closeDropdown(false);
     closeMenu();
-    // 목록을 다시 그리면 포커스가 날아간다. 행 위에서 키로 고르던 중이었다면 되돌려 준다.
-    // 별이나 삭제 버튼(×)을 눌렀을 때는 행 탐색 중이 아니므로 포커스를 행으로 옮기지 않는다.
+
     const activeEl = document.activeElement;
     const keepFocus = Boolean(activeEl) && bodyEl.contains(activeEl) && activeEl.classList.contains('row');
-    // 검색은 메인이 마쳐서 보내 준다. 여기서는 받은 것을 그대로 그린다.
     const { favorites, others, query } = data;
     visible = [...favorites, ...others];
 
-    // 검색창에서 검색어를 입력하는 중에만 첫 항목을 고른다(바로 Enter로 열 수 있게).
-    // 삭제 등으로 선택된 항목이 사라졌을 때는 다른 항목으로 자동 이동하지 않는다.
     const searching = activeEl === searchEl && query !== '';
     if (searching) {
       if (!visible.some((n) => n.id === selectedId)) {
@@ -193,11 +623,11 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
 
     if (favorites.length > 0) {
       bodyEl.appendChild(groupLabel('즐겨찾기'));
-      favorites.forEach((note) => bodyEl.appendChild(buildRow(note)));
+      favorites.forEach((note) => bodyEl.appendChild(buildNoteRow(note)));
     }
     if (others.length > 0) {
       bodyEl.appendChild(groupLabel(favorites.length > 0 ? '나머지' : '전체'));
-      others.forEach((note) => bodyEl.appendChild(buildRow(note)));
+      others.forEach((note) => bodyEl.appendChild(buildNoteRow(note)));
     }
 
     if (keepFocus) {
@@ -206,20 +636,29 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     }
   }
 
-  /* ------------------------------------------------------------ AI 문서 탭 (읽기 전용) */
+  /* ------------------------------------------------------------ 추적 폴더 목록 그리기 */
 
-  function buildAiRow(item) {
+  function extBadgeText(ext) {
+    if (!ext) return 'file';
+    if (ext === 'htm') return 'html';
+    if (ext === 'markdown') return 'md';
+    return ext.slice(0, 5);
+  }
+
+  function buildFolderRow(item, { hideDir = false } = {}) {
+    const st = uiStateOf(activeTab);
     const row = document.createElement('div');
-    row.className = 'row ai-doc-row';
+    row.className = 'row folder-doc-row';
     row.tabIndex = 0;
-    if (item.id === aiSelectedId) row.classList.add('selected');
+    if (item.id === st.selectedId) row.classList.add('selected');
     row.dataset.id = item.id;
-    row.title = item.id;
 
-    // 메모 행의 별 자리에 문서 종류를 놓는다. 즐겨찾기·삭제는 AI 문서에 없다.
+    const actionHint = item.inApp ? '클릭하여 메모장에서 보기' : '클릭하여 기본 프로그램으로 열기';
+    row.title = `${item.id}\n크기: ${formatBytesShort(item.size)} · ${actionHint}`;
+
     const kind = document.createElement('span');
-    kind.className = 'doc-kind';
-    kind.textContent = item.ext === 'htm' ? 'html' : item.ext;
+    kind.className = 'doc-kind' + (item.inApp ? ' in-app' : ' external');
+    kind.textContent = extBadgeText(item.ext);
 
     const main = document.createElement('div');
     main.className = 'main';
@@ -230,79 +669,196 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
 
     const meta = document.createElement('div');
     meta.className = 'meta';
+
+    const useBtime = (folderData.sortBy || '').startsWith('btime');
     const time = document.createElement('span');
-    time.textContent = formatTime(item.mtime);
+    time.className = 'doc-time';
+    time.textContent = (useBtime ? '생성 ' : '') + formatTime(useBtime ? item.btime : item.mtime);
     meta.appendChild(time);
-    if (item.dir) {
+
+    const fileName = item.name || item.id.split('/').pop() || '';
+    const dotAt = fileName.lastIndexOf('.');
+    const stem = dotAt > 0 ? fileName.slice(0, dotAt) : fileName;
+    if (fileName && item.title.trim().toLowerCase() !== stem.trim().toLowerCase()) {
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'doc-file';
+      nameSpan.textContent = fileName;
+      nameSpan.title = fileName;
+      meta.appendChild(nameSpan);
+    }
+
+    if (item.dir && !hideDir) {
       const dir = document.createElement('span');
       dir.className = 'doc-dir';
-      dir.textContent = item.dir;
+      dir.textContent = formatTailPath(item.dir, 24);
+      dir.title = item.dir;
       meta.appendChild(dir);
     }
 
     main.append(title, meta);
     row.append(kind, main);
 
-    row.addEventListener('click', () => openAiDoc(item.id));
-    row.addEventListener('keydown', onAiRowKey);
+    if (!item.inApp) {
+      const extMark = document.createElement('span');
+      extMark.className = 'ext-open-mark';
+      extMark.textContent = '↗';
+      extMark.title = '윈도우 기본 프로그램으로 열기';
+      row.appendChild(extMark);
+    }
+
+    row.addEventListener('click', () => activateFolderDoc(item.id, false));
+    row.addEventListener('keydown', onFolderRowKey);
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      selectAi(item.id);
-      openAiMenu(item, e.clientX, e.clientY);
+      selectFolderDoc(item.id);
+      openFolderItemMenu(item, e.clientX, e.clientY);
     });
     return row;
   }
 
-  function aiNotice(text, withSettingsButton) {
+  function buildFolderGroupHead(dir, count, collapsed) {
+    const st = uiStateOf(activeTab);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'folder-group-head' + (collapsed ? ' collapsed' : '');
+    btn.title = dir || '(최상위 폴더)';
+
+    const arrow = document.createElement('span');
+    arrow.className = 'folder-arrow';
+    arrow.textContent = collapsed ? '▸' : '▾';
+
+    const name = document.createElement('span');
+    name.className = 'folder-name';
+    name.textContent = dir === '' ? '(최상위 폴더)' : formatTailPath(dir, 32);
+
+    const badge = document.createElement('span');
+    badge.className = 'folder-count';
+    badge.textContent = String(count);
+
+    btn.append(arrow, name, badge);
+    btn.addEventListener('click', () => {
+      if (st.collapsed.has(dir)) st.collapsed.delete(dir);
+      else st.collapsed.add(dir);
+      renderFolderDocs();
+    });
+    return btn;
+  }
+
+  function folderNotice(text, buttonLabel, onButtonClick) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     const line = document.createElement('div');
     line.textContent = text;
     empty.appendChild(line);
-    if (withSettingsButton) {
+    if (buttonLabel && onButtonClick) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'empty-action';
-      button.textContent = 'AI 문서 폴더 지정';
-      button.addEventListener('click', () => api.editor.openSettings());
+      button.textContent = buttonLabel;
+      button.addEventListener('click', onButtonClick);
       empty.appendChild(button);
     }
     bodyEl.appendChild(empty);
   }
 
-  function renderAiDocs() {
+  function renderFolderDocs() {
     closeMenu();
+    paintFolderTools();
+    const st = uiStateOf(activeTab);
     const activeEl = document.activeElement;
     const keepFocus = Boolean(activeEl) && bodyEl.contains(activeEl) && activeEl.classList.contains('row');
-    const { state, root, items, query, truncated } = aiData;
-    aiVisible = items;
-
-    const searching = activeEl === searchEl && query !== '';
-    if (searching && !aiVisible.some((d) => d.id === aiSelectedId)) {
-      aiSelectedId = aiVisible.length > 0 ? aiVisible[0].id : null;
-    } else if (aiSelectedId !== null && !aiVisible.some((d) => d.id === aiSelectedId)) {
-      aiSelectedId = null;
-    }
+    const { state, root, items, query, folderFilter, dateFilter, truncated } = folderData;
 
     bodyEl.textContent = '';
     if (state === 'unset') {
-      aiNotice('AI가 만든 문서를 모아 볼 폴더를 지정하세요. 하위 폴더까지 모두 보여 줍니다.', true);
+      folderVisible = [];
+      folderNotice('상단 [+] 버튼을 눌러 추적할 폴더를 탭으로 추가하세요.', '+ 폴더 탭 추가', () => addTabBtn.click());
       return;
     }
     if (state === 'missing') {
-      aiNotice(`AI 문서 폴더를 찾을 수 없습니다.\n${root}`, true);
+      folderVisible = [];
+      folderNotice(`추적 폴더를 찾을 수 없습니다.\n${root}`, '폴더 설정 열기', () => api.editor.openSettings());
       return;
     }
-    if (aiVisible.length === 0) {
-      aiNotice(query ? '찾는 문서가 없습니다.' : 'AI 문서 폴더에 문서(txt·md·html)가 없습니다.', false);
+    if (items.length === 0) {
+      folderVisible = [];
+      const hasCond = Boolean(query || folderFilter || (dateFilter && dateFilter !== 'all'));
+      folderNotice(
+        hasCond ? '검색·필터 조건에 맞는 파일이 없습니다.' : '이 폴더에 표시할 파일이 없습니다.',
+        hasCond ? '필터 초기화' : null,
+        hasCond
+          ? () => {
+              if (searchEl.value) {
+                searchEl.value = '';
+                api.folders.search(activeTab, '');
+              }
+              if (folderFilter) api.folders.setFolder(activeTab, '');
+              if (dateFilter && dateFilter !== 'all') api.folders.setDateFilter(activeTab, 'all');
+            }
+          : null
+      );
       return;
     }
 
-    let label = `전체 ${aiVisible.length}개`;
-    if (aiData.cut) label = `최근 ${aiVisible.length}개`;
-    if (truncated) label = `${aiVisible.length}개 (폴더가 커서 일부만 표시)`;
-    bodyEl.appendChild(groupLabel(label));
-    aiVisible.forEach((item) => bodyEl.appendChild(buildAiRow(item)));
+    if (st.groupByFolder) {
+      const groups = new Map();
+      for (const item of items) {
+        let bucket = groups.get(item.dir);
+        if (!bucket) {
+          bucket = [];
+          groups.set(item.dir, bucket);
+        }
+        bucket.push(item);
+      }
+
+      const navigable = [];
+      for (const [dir, bucket] of groups.entries()) {
+        if (!st.collapsed.has(dir)) {
+          for (const item of bucket) navigable.push(item);
+        }
+      }
+      folderVisible = navigable;
+
+      const searching = activeEl === searchEl && query !== '';
+      if (searching && !folderVisible.some((d) => d.id === st.selectedId)) {
+        st.selectedId = folderVisible.length > 0 ? folderVisible[0].id : null;
+      } else if (st.selectedId !== null && !items.some((d) => d.id === st.selectedId)) {
+        st.selectedId = null;
+      }
+
+      for (const [dir, bucket] of groups.entries()) {
+        const collapsed = st.collapsed.has(dir);
+        bodyEl.appendChild(buildFolderGroupHead(dir, bucket.length, collapsed));
+        if (!collapsed) {
+          bucket.forEach((item) => bodyEl.appendChild(buildFolderRow(item, { hideDir: true })));
+        }
+      }
+    } else {
+      folderVisible = items;
+      const searching = activeEl === searchEl && query !== '';
+      if (searching && !folderVisible.some((d) => d.id === st.selectedId)) {
+        st.selectedId = folderVisible.length > 0 ? folderVisible[0].id : null;
+      } else if (st.selectedId !== null && !folderVisible.some((d) => d.id === st.selectedId)) {
+        st.selectedId = null;
+      }
+
+      let label = `전체 ${folderVisible.length}개`;
+      if (folderFilter) {
+        label = `${describeFolderFilter(folderFilter)} · ${folderVisible.length}개`;
+      } else if (folderData.cut) {
+        label = `표시 ${folderVisible.length}개 (상위 항목)`;
+      }
+      if (truncated) label = `${folderVisible.length}개 (폴더가 커서 일부만 표시)`;
+
+      bodyEl.appendChild(groupLabel(label));
+      folderVisible.forEach((item) =>
+        bodyEl.appendChild(
+          buildFolderRow(item, {
+            hideDir: folderFilter === item.dir || (folderFilter === '__root__' && item.dir === ''),
+          })
+        )
+      );
+    }
 
     if (keepFocus) {
       const row = bodyEl.querySelector('.row.selected');
@@ -310,42 +866,30 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     }
   }
 
-  function selectAi(id) {
-    aiSelectedId = id;
+  function selectFolderDoc(id) {
+    const st = uiStateOf(activeTab);
+    st.selectedId = id;
     for (const row of bodyEl.querySelectorAll('.row')) {
       row.classList.toggle('selected', row.dataset.id === id);
     }
   }
 
-  function openAiDoc(id) {
-    selectAi(id);
-    const row = rowOf(id);
-    if (row) row.focus();
-    clearTimeout(aiOpenTimer);
-    onOpenAiDoc(id);
+  function activateFolderDoc(id, previewOnly = false) {
+    if (!isFolderMode()) return;
+    selectFolderDoc(id);
+    if (!previewOnly) {
+      const row = rowOf(id);
+      if (row) row.focus();
+    }
+    clearTimeout(previewTimer);
+    onOpenFolderDoc(activeTab, id, { previewOnly });
   }
 
-  async function copyAiDoc(id) {
-    let result;
-    try {
-      result = await api.aiDocs.copyToNote(id);
-    } catch {
-      onNotice('내 메모로 복사하지 못했습니다');
-      return;
-    }
-    if (result && result.ok) {
-      onNotice('내 메모로 복사했습니다 ✓');
-      return;
-    }
-    const reason = result && result.reason;
-    if (reason === 'missing') api.aiDocs.refresh();
-    if (COPY_MESSAGE[reason]) onNotice(COPY_MESSAGE[reason]);
-  }
-
-  function onAiRowKey(e) {
+  function onFolderRowKey(e) {
+    const st = uiStateOf(activeTab);
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (aiSelectedId) openAiDoc(aiSelectedId);
+      if (st.selectedId) activateFolderDoc(st.selectedId, false);
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -354,52 +898,80 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     }
   }
 
-  function openAiMenu(item, x, y) {
+  function openFolderItemMenu(item, x, y) {
+    const folderId = activeTab;
+    const extLabel =
+      item.ext === 'html' || item.ext === 'htm' ? '브라우저로 열기' : '기본 프로그램으로 열기';
     showMenu(x, y, (add, separator) => {
-      add('보기', () => openAiDoc(item.id));
-      add('내 메모로 복사', () => copyAiDoc(item.id));
+      if (item.inApp) {
+        add('메모장에서 보기', () => activateFolderDoc(item.id, false));
+        add(extLabel, async () => {
+          const res = await api.folders.openExternal(folderId, item.id);
+          if (res && res.ok) onNotice(`기본 프로그램으로 열었습니다: ${res.name || item.name}`);
+        });
+      } else {
+        add('기본 프로그램으로 열기', () => activateFolderDoc(item.id, false));
+      }
       separator();
-      add('폴더에서 보기', () => api.aiDocs.reveal(item.id));
+      add('파일 경로 복사', async () => {
+        const res = await api.folders.copyPath(folderId, item.id);
+        if (res && res.ok) onNotice('파일 경로를 복사했습니다 ✓');
+      });
+      add('폴더에서 보기', () => api.folders.reveal(folderId, item.id));
     });
   }
 
-  function switchTab(tab) {
-    if (tab === activeTab || !TAB_TEXT[tab]) return;
-    tabQuery[activeTab] = searchEl.value;
-    activeTab = tab;
-    searchEl.value = tabQuery[tab];
-    searchEl.placeholder = TAB_TEXT[tab].placeholder;
-    footEl.textContent = TAB_TEXT[tab].foot;
-    for (const button of tabButtons) {
-      const on = button.dataset.tab === tab;
-      button.classList.toggle('on', on);
-      button.setAttribute('aria-selected', on ? 'true' : 'false');
+  /* ------------------------------------------------------------ 탭 전환 */
+
+  function switchTab(nextTab, { force = false } = {}) {
+    if (!nextTab) return;
+    if (!force && nextTab === activeTab) return;
+
+    // 떠나기 전 검색어 보관
+    if (activeTab === 'notes') {
+      notesSearchQuery = searchEl.value;
+    } else {
+      uiStateOf(activeTab).searchText = searchEl.value;
     }
+
+    closeDropdown(false);
+    clearTimeout(previewTimer);
+    activeTab = nextTab;
+
+    if (activeTab === 'notes') {
+      searchEl.value = notesSearchQuery;
+      searchEl.placeholder = NOTES_TEXT.placeholder;
+      footEl.textContent = NOTES_TEXT.foot;
+      render();
+      onTabChange('notes', null);
+      return;
+    }
+
+    const st = uiStateOf(activeTab);
+    searchEl.value = st.searchText || '';
+    searchEl.placeholder = FOLDER_TEXT.placeholder;
+    footEl.textContent = FOLDER_TEXT.foot;
+    api.folders.selectTab(activeTab);
+    api.folders.refresh(activeTab);
     render();
-    // AI 문서는 감시가 놓친 변화가 있을 수 있어 탭을 열 때 한 번 디스크 기준으로 맞춘다.
-    if (tab === 'aiDocs') api.aiDocs.refresh();
+    onTabChange(activeTab, st.selectedId);
   }
 
-  for (const button of tabButtons) {
-    button.addEventListener('click', () => switchTab(button.dataset.tab));
-  }
-
-  /* ------------------------------------------------------------ 행 고르기 */
+  /* ------------------------------------------------------------ 공통 행 선택·우클릭 메뉴 */
 
   function rowOf(id) {
     return bodyEl.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
   }
 
-  function select(id) {
+  function selectNote(id) {
     selectedId = id;
     for (const row of bodyEl.querySelectorAll('.row')) {
       row.classList.toggle('selected', row.dataset.id === id);
     }
   }
 
-  function open(id) {
-    select(id);
-    // 포커스를 목록에 붙들어 둔다. 계속 훑거나 Delete로 지울 수 있게.
+  function openNote(id) {
+    selectNote(id);
     const row = rowOf(id);
     if (row) row.focus();
     api.list.open(id);
@@ -408,49 +980,49 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
   async function removeNote(id) {
     const removed = await api.list.remove(id);
     if (!removed) return;
-    // 메모를 지운 뒤에는 목록의 어떤 항목도 선택된 것처럼 보이지 않게 한다.
-    select(null);
+    selectNote(null);
   }
 
-  // moveFocus는 목록 안에서 키로 옮겨 다닐 때만 켠다.
-  // 검색창에서 훑는 중에는 포커스를 뺏으면 이어서 타이핑할 수 없다.
   function moveSelection(step, moveFocus) {
-    const onAi = activeTab === 'aiDocs';
-    const list = onAi ? aiVisible : visible;
-    const current = onAi ? aiSelectedId : selectedId;
+    const inFolder = isFolderMode();
+    const list = inFolder ? folderVisible : visible;
+    const current = inFolder ? uiStateOf(activeTab).selectedId : selectedId;
     if (list.length === 0) return;
+
     const at = list.findIndex((n) => n.id === current);
     const next = Math.min(Math.max(at + step, 0), list.length - 1);
     const id = list[next].id;
-    if (onAi) selectAi(id);
-    else select(id);
+    if (inFolder) selectFolderDoc(id);
+    else selectNote(id);
+
     const row = rowOf(id);
     if (row) {
       row.scrollIntoView({ block: 'nearest' });
       if (moveFocus) row.focus();
     }
-    // AI 문서는 읽기만 하므로 고르는 대로 왼쪽에 띄운다. 방향키로 훑으며 바로 읽을 수 있게 하려는 것이다.
-    // 키를 누르고 있으면 연달아 오므로, 멈춘 문서만 읽도록 잠깐 모았다가 연다.
-    if (onAi && id !== current) scheduleAiOpen(id);
+    // 방향키 이동 시에는 외부 프로그램을 실행하지 않고 내장 뷰어/파일 요약 카드만 갱신한다.
+    if (inFolder && id !== current) schedulePreviewOpen(activeTab, id);
   }
 
-  function scheduleAiOpen(id) {
-    clearTimeout(aiOpenTimer);
-    aiOpenTimer = setTimeout(() => {
-      if (activeTab === 'aiDocs' && aiSelectedId === id) onOpenAiDoc(id);
+  function schedulePreviewOpen(folderId, id) {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      if (activeTab === folderId && uiStateOf(folderId).selectedId === id) {
+        onOpenFolderDoc(folderId, id, { previewOnly: true });
+      }
     }, 120);
   }
-
-  /* ------------------------------------------------------------ 우클릭 메뉴 */
 
   function closeMenu() {
     if (menuEl) {
       menuEl.remove();
       menuEl = null;
+      return true;
     }
+    return false;
   }
 
-  function openMenu(note, x, y) {
+  function openNoteMenu(note, x, y) {
     showMenu(x, y, (add, separator) => {
       add(note.favorite ? '즐겨찾기 해제' : '즐겨찾기', () => api.list.toggleFavorite(note.id));
       add(note.viewOnly ? '기본(편집)으로 열기' : '열 때 미리보기로 보기', () => api.list.toggleViewOnly(note.id));
@@ -459,7 +1031,6 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     });
   }
 
-  // 메모 탭과 AI 문서 탭이 같은 모양의 메뉴를 쓴다. 항목만 build가 채운다.
   function showMenu(x, y, build) {
     closeMenu();
     menuEl = document.createElement('div');
@@ -486,7 +1057,6 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
 
     menuEl.style.visibility = 'hidden';
     document.body.appendChild(menuEl);
-    // 화면 밖으로 나가지 않도록 잰 뒤에 놓는다.
     const rect = menuEl.getBoundingClientRect();
     menuEl.style.left = `${Math.min(x, window.innerWidth - rect.width - 4)}px`;
     menuEl.style.top = `${Math.min(y, window.innerHeight - rect.height - 4)}px`;
@@ -495,19 +1065,22 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
 
   document.addEventListener('mousedown', (e) => {
     if (menuEl && !menuEl.contains(e.target)) closeMenu();
+    if (dropdownOpen && !comboEl.contains(e.target)) closeDropdown(false);
   });
 
-  /* ------------------------------------------------------------ 입력 */
+  /* ------------------------------------------------------------ 검색 입력과 IPC 수신 */
 
   searchEl.addEventListener('input', () => {
-    // 거르는 일은 메인이 한다. 걸러진 목록이 되돌아와 다시 그려진다.
-    if (activeTab === 'aiDocs') api.aiDocs.search(searchEl.value);
-    else api.list.search(searchEl.value);
+    if (isFolderMode()) {
+      uiStateOf(activeTab).searchText = searchEl.value;
+      api.folders.search(activeTab, searchEl.value);
+    } else {
+      notesSearchQuery = searchEl.value;
+      api.list.search(searchEl.value);
+    }
   });
 
   searchEl.addEventListener('keydown', (e) => {
-    // 검색창에서는 고르기만 하고 포커스는 그대로 둔다. 계속 검색어를 고칠 수 있어야 한다.
-    // Delete는 여기서 검색어를 지우는 키이므로 건드리지 않는다.
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       moveSelection(e.key === 'ArrowDown' ? 1 : -1, false);
@@ -515,37 +1088,64 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (activeTab === 'aiDocs') {
-        if (aiSelectedId) openAiDoc(aiSelectedId);
+      if (isFolderMode()) {
+        const sel = uiStateOf(activeTab).selectedId;
+        if (sel) activateFolderDoc(sel, false);
       } else if (selectedId) {
-        open(selectedId);
+        openNote(selectedId);
       }
     }
   });
 
   api.list.onData((payload) => {
     data = payload;
-    // AI 문서 탭을 보는 중에도 Ctrl+PageUp/PageDown은 메모를 훑는다. 그 순서는 늘 최신으로 둔다.
     visible = [...data.favorites, ...data.others];
-    if (activeTab === 'notes') render();
+    if (!isFolderMode()) render();
+    else paintTabs();
   });
 
-  api.aiDocs.onData((payload) => {
-    aiData = payload;
-    if (activeTab === 'aiDocs') render();
+  api.folders.onData((payload) => {
+    if (!payload) return;
+    folderData = payload;
+
+    // 현재 보고 있던 폴더 탭이 설정 창 등에서 제거되었다면 남은 폴더 탭이나 메모 탭으로 안전하게 돌아간다.
+    if (isFolderMode() && !(folderData.tabs || []).some((t) => t.id === activeTab)) {
+      const fallbackTab = folderData.tabs && folderData.tabs.length > 0 ? folderData.tabs[0].id : 'notes';
+      switchTab(fallbackTab, { force: true });
+      return;
+    }
+
+    if (isFolderMode() && folderData.activeFolderId && folderData.activeFolderId !== activeTab) {
+      // 다른 탭의 늦은 응답이면 탭 목록만 맞추고 본문은 현재 선택 탭 응답을 기다린다.
+      paintTabs();
+      return;
+    }
+
+    if (isFolderMode()) {
+      if (document.activeElement !== searchEl && typeof folderData.query === 'string') {
+        searchEl.value = folderData.query;
+        uiStateOf(activeTab).searchText = folderData.query;
+      }
+      render();
+    } else {
+      paintTabs();
+    }
   });
 
   return {
-    closeMenu,
-    // 보기를 닫았다. 방향키로 걸어 둔 열기가 닫은 뒤에 보기를 다시 열지 않게 한다.
-    cancelAiOpen: () => clearTimeout(aiOpenTimer),
-    hasMenu: () => menuEl !== null,
-
-    // 커서가 지금 목록 안에 있는가. 편집 창이 포커스를 가져갈지 정할 때 쓴다.
+    closeOverlay() {
+      if (closeMenu()) return true;
+      if (closeDropdown(true)) return true;
+      if (renamingTabId !== null) {
+        renamingTabId = null;
+        paintTabs();
+        return true;
+      }
+      return false;
+    },
+    cancelPreview: () => clearTimeout(previewTimer),
     containsFocus: () => panelEl.contains(document.activeElement),
 
-    // 검색어가 남아 있으면 지우고 true. 이미 비어 있으면 false.
-    // Esc를 한 겹씩 벗겨낼 때, 검색어부터 지우고 그다음에 편집기로 돌아가기 위한 것이다.
     clearSearch() {
       if (searchEl.value === '') return false;
       searchEl.value = '';
@@ -553,20 +1153,18 @@ export function createNotePanel({ onNotice = () => {}, onOpenAiDoc = (id) => api
       return true;
     },
 
-    // Ctrl+PageUp/PageDown이 훑을 순서. 검색으로 걸러졌다면 걸러진 것만 담긴다.
     visibleIds: () => visible.map((note) => note.id),
+    activeTab: () => activeTab,
+    isFolderMode,
+    switchTab,
 
-    // 메모가 편집기에 실렸다. AI 문서 탭을 보던 중이었다면(내 메모로 복사, 새 메모, 메모 훑기)
-    // 지금 쓰는 메모가 보이도록 메모 탭으로 돌아온다.
     setCurrent(id) {
       currentId = id;
       selectedId = id;
-      if (activeTab !== 'notes') switchTab('notes');
+      if (isFolderMode()) switchTab('notes');
       else render();
     },
 
-    // 아직 이름이 없던 새 메모가 처음 저장되어 id를 얻었을 때 목록의 현재/선택 표시를 맞춘다.
-    // 이미 id가 있는 메모의 재저장에서는 목록 탐색 중이던 선택을 덮어쓰지 않는다.
     syncNewCurrent(id) {
       if (currentId !== null || !id) return;
       currentId = id;

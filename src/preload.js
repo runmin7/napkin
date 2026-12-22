@@ -11,7 +11,7 @@
 // 번들이 shared/channels의 내용을 이 파일 안으로 넣어 주므로, 메인과 같은 상수를 쓰면서도
 // sandbox를 끄지 않아도 된다. electron만 require로 남는다(esbuild --external:electron).
 const { contextBridge, ipcRenderer } = require('electron');
-const { EDITOR, NOTE, LIST, AI_DOCS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../shared/channels');
+const { EDITOR, NOTE, LIST, FOLDERS, SETTINGS, AI, AI_SETTINGS, STORAGE, CAPTURE } = require('../shared/channels');
 
 // 파일 읽기·쓰기와 단축키 등록은 전부 메인 프로세스 안에서만 일어난다.
 contextBridge.exposeInMainWorld('api', {
@@ -41,17 +41,28 @@ contextBridge.exposeInMainWorld('api', {
     onData: (handler) => ipcRenderer.on(LIST.DATA, (_e, payload) => handler(payload)),
   },
 
-  // AI 문서 탭과 편집 창 왼쪽의 AI 문서 보기. 읽기 전용이라 저장·삭제 통로는 두지 않는다.
-  aiDocs: {
-    search: (query) => ipcRenderer.send(AI_DOCS.SEARCH, query),
-    refresh: () => ipcRenderer.send(AI_DOCS.REFRESH),
-    open: (id) => ipcRenderer.send(AI_DOCS.OPEN, id),
-    close: () => ipcRenderer.send(AI_DOCS.CLOSE),
-    copyToNote: (id) => ipcRenderer.invoke(AI_DOCS.COPY_TO_NOTE, id),
-    reveal: (id) => ipcRenderer.send(AI_DOCS.REVEAL, id),
-    onData: (handler) => ipcRenderer.on(AI_DOCS.DATA, (_e, payload) => handler(payload)),
-    onLoad: (handler) => ipcRenderer.on(AI_DOCS.LOAD, (_e, payload) => handler(payload)),
-    onKey: (handler) => ipcRenderer.on(AI_DOCS.KEY, (_e, key) => handler(key)),
+  // 추적 폴더 탭들과 편집 창 왼쪽의 문서 보기. 읽기 전용으로만 동작하며 미지원 확장자는 시스템 기본 프로그램으로 연다.
+  folders: {
+    selectTab: (folderId) => ipcRenderer.send(FOLDERS.SELECT_TAB, folderId),
+    addTab: () => ipcRenderer.invoke(FOLDERS.ADD_TAB),
+    renameTab: (folderId, name) => ipcRenderer.invoke(FOLDERS.RENAME_TAB, { folderId, name }),
+    removeTab: (folderId) => ipcRenderer.invoke(FOLDERS.REMOVE_TAB, folderId),
+    openRoot: (folderId) => ipcRenderer.send(FOLDERS.OPEN_ROOT, folderId),
+    search: (folderId, query) => ipcRenderer.send(FOLDERS.SEARCH, { folderId, query }),
+    setFolder: (folderId, folder) => ipcRenderer.send(FOLDERS.SET_FOLDER, { folderId, folder }),
+    setSort: (folderId, sortBy) => ipcRenderer.send(FOLDERS.SET_SORT, { folderId, sortBy }),
+    setDateFilter: (folderId, dateFilter) => ipcRenderer.send(FOLDERS.SET_DATE_FILTER, { folderId, dateFilter }),
+    refresh: (folderId) => ipcRenderer.send(FOLDERS.REFRESH, folderId),
+    open: (folderId, id, previewOnly = false) => ipcRenderer.invoke(FOLDERS.OPEN, { folderId, id, previewOnly }),
+    openExternal: (folderId, id) => ipcRenderer.invoke(FOLDERS.OPEN_EXTERNAL, { folderId, id }),
+    copyPath: (folderId, id) => ipcRenderer.invoke(FOLDERS.COPY_PATH, { folderId, id }),
+    close: () => ipcRenderer.send(FOLDERS.CLOSE),
+    reveal: (folderId, id) => ipcRenderer.send(FOLDERS.REVEAL, { folderId, id }),
+    findInFrame: (payload) => ipcRenderer.invoke(FOLDERS.FIND_IN_FRAME, payload),
+    clearFrameFind: () => ipcRenderer.send(FOLDERS.CLEAR_FRAME_FIND),
+    onData: (handler) => ipcRenderer.on(FOLDERS.DATA, (_e, payload) => handler(payload)),
+    onLoad: (handler) => ipcRenderer.on(FOLDERS.LOAD, (_e, payload) => handler(payload)),
+    onKey: (handler) => ipcRenderer.on(FOLDERS.KEY, (_e, key) => handler(key)),
   },
 
   settings: {
@@ -86,13 +97,13 @@ contextBridge.exposeInMainWorld('api', {
     inspect: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT, targetPath),
     save: (config) => ipcRenderer.invoke(STORAGE.SAVE, config),
     openActiveDir: () => ipcRenderer.send(STORAGE.OPEN_ACTIVE_DIR),
-    pickAiDocsDir: (initialPath) => ipcRenderer.invoke(STORAGE.PICK_AI_DOCS_DIR, initialPath),
-    inspectAiDocs: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT_AI_DOCS, targetPath),
-    saveAiDocs: (aiDocsPath) => ipcRenderer.invoke(STORAGE.SAVE_AI_DOCS, aiDocsPath),
+    pickTrackedDir: (initialPath) => ipcRenderer.invoke(STORAGE.PICK_TRACKED_DIR, initialPath),
+    inspectTrackedDir: (targetPath) => ipcRenderer.invoke(STORAGE.INSPECT_TRACKED_DIR, targetPath),
+    saveTrackedFolders: (folders) => ipcRenderer.invoke(STORAGE.SAVE_TRACKED_FOLDERS, folders),
     onData: (handler) => ipcRenderer.on(STORAGE.DATA, (_e, payload) => handler(payload)),
   },
 
-  // 키 조합을 받아내는 동안 전역 단축키를 내려놓는다. 목록 패널과 설정 창이 같은 통로를 쓴다.
+  // 키 조합을 받아내는 작은 창이 떠 있는 동안 전역 단축키를 내려놓는다.
   capture: {
     begin: () => ipcRenderer.send(CAPTURE.BEGIN),
     end: () => ipcRenderer.send(CAPTURE.END),
