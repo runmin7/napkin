@@ -653,7 +653,9 @@ export function createNotePanel({
     if (item.id === st.selectedId) row.classList.add('selected');
     row.dataset.id = item.id;
 
-    const actionHint = item.inApp ? '클릭하여 메모장에서 보기' : '클릭하여 기본 프로그램으로 열기';
+    const actionHint = item.inApp
+      ? '클릭하여 메모장에서 보기'
+      : '클릭하여 열기 (기본 프로그램 미지정 형식은 왼쪽에서 선택 열기)';
     row.title = `${item.id}\n크기: ${formatBytesShort(item.size)} · ${actionHint}`;
 
     const kind = document.createElement('span');
@@ -910,7 +912,11 @@ export function createNotePanel({
           if (res && res.ok) onNotice(`기본 프로그램으로 열었습니다: ${res.name || item.name}`);
         });
       } else {
-        add('기본 프로그램으로 열기', () => activateFolderDoc(item.id, false));
+        add('기본 프로그램으로 열기', async () => {
+          activateFolderDoc(item.id, true);
+          const res = await api.folders.openExternal(folderId, item.id);
+          if (res && res.ok) onNotice(`기본 프로그램으로 열었습니다: ${res.name || item.name}`);
+        });
       }
       separator();
       add('파일 경로 복사', async () => {

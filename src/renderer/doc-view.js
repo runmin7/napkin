@@ -1,11 +1,11 @@
 // 편집 창 왼쪽의 추적 폴더 문서 보기(#doc-view).
 //
 // 추적 폴더 탭이 열려 있는 동안 메모 편집기를 가리고 읽기 전용 화면을 띄운다.
-// - .txt: 순수 텍스트로 표시 (기본 프로그램으로 열기 지원)
+// - .txt 및 순수 텍스트(.java·.patch·.sql·.js·.py·.xml·.log 등): 텍스트로 바로 표시 (상단 기본 프로그램으로 열기 지원)
 // - .md / .markdown: 프론트매터·상대 이미지를 처리한 마크다운 서식으로 표시 (원문 보기 · 기본 프로그램으로 열기 지원)
 // - .html / .htm: sandbox iframe으로 문서 자체를 표시 (브라우저로 열기 · 원문 보기 지원)
-// - 그 밖의 모든 확장자(엑셀, 이미지, PDF, 한글, 워드 등) 및 대용량 파일:
-//   클릭·Enter 시 윈도우 시스템 기본 프로그램으로 열며, 왼쪽에는 파일 정보와 바로가기 버튼을 표시한다.
+// - 그 밖의 확장자(엑셀, 이미지, PDF, 한글, 워드, 바이너리 등) 및 대용량 파일:
+//   윈도우 기본 프로그램이 지정된 형식만 클릭·Enter 시 바로 열며, 미지정 형식은 왼쪽 요약 카드에서 직접 [기본 프로그램으로 열기]로 연다.
 
 import { createPaneSearch } from './reader-search.js';
 
@@ -15,7 +15,8 @@ const LOAD_MESSAGE = {
   'read-failed': '파일을 읽지 못했습니다. 다른 프로그램이 사용 중일 수 있습니다.',
 };
 
-const EMPTY_GUIDE = '오른쪽 목록에서 파일을 선택하세요.\ntxt · md · html 문서는 여기서 바로 보여 주고, 그 밖의 파일은 기본 프로그램으로 열립니다.';
+const EMPTY_GUIDE =
+  '오른쪽 목록에서 파일을 선택하세요.\ntxt · md · html 및 java · sql · patch 등 텍스트 문서는 여기서 바로 보여 주고, 그 밖의 파일은 기본 프로그램으로 열립니다.';
 
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
@@ -139,6 +140,7 @@ export function createDocView({
     externalEl.textContent = '';
     mdEl.textContent = '';
     txtEl.textContent = '';
+    txtEl.classList.remove('code-txt');
     sourceEl.textContent = '';
     externalEl.hidden = true;
     mdEl.hidden = true;
@@ -201,9 +203,15 @@ export function createDocView({
 
     const guide = document.createElement('p');
     guide.className = 'ext-file-guide';
-    guide.textContent = isTooLarge
-      ? '파일 크기가 8MB를 넘어 메모장 안에서는 미리보지 않습니다. 시스템 기본 프로그램으로 열어 확인하세요.'
-      : '이 파일 형식은 윈도우 기본 프로그램(엑셀·이미지 뷰어·PDF 리더 등)으로 열립니다. 목록에서 클릭하거나 Enter를 누르면 바로 실행됩니다.';
+    if (isTooLarge) {
+      guide.textContent = '파일 크기가 8MB를 넘어 메모장 안에서는 미리보지 않습니다. 아래 [기본 프로그램으로 열기]로 확인하세요.';
+    } else if (info.hasDefaultApp === false) {
+      guide.textContent =
+        '이 확장자에 지정된 윈도우 기본 프로그램이 없어 목록 클릭 시 자동으로 열지 않았습니다. 열어야 할 때 아래 [기본 프로그램으로 열기]를 눌러 외부 프로그램을 선택해 여세요.';
+    } else {
+      guide.textContent =
+        '이 파일 형식은 지정된 윈도우 기본 프로그램(엑셀·이미지 뷰어·PDF 리더 등)으로 열립니다. 목록에서 클릭하거나 Enter를 누르면 바로 실행됩니다.';
+    }
 
     const actions = document.createElement('div');
     actions.className = 'ext-file-actions';
@@ -266,7 +274,9 @@ export function createDocView({
     barEl.hidden = false;
     openExtBtn.hidden = false;
     openExtBtn.textContent = doc.isHtml ? '브라우저로 열기' : '기본 프로그램으로 열기';
-    openExtBtn.title = doc.isHtml ? '기본 웹 브라우저에서 열기' : '윈도우 기본 프로그램으로 열기';
+    openExtBtn.title = doc.isHtml
+      ? '기본 웹 브라우저에서 열기'
+      : '윈도우 기본 프로그램이나 선택한 외부 프로그램으로 열기';
 
     if (doc.kind === 'txt') {
       modeBtn.hidden = true;
@@ -274,6 +284,7 @@ export function createDocView({
       blankFrame();
       mdEl.textContent = '';
       sourceEl.textContent = '';
+      txtEl.classList.toggle('code-txt', Boolean(doc.isCodeTxt));
       txtEl.textContent = doc.source;
       txtEl.hidden = false;
       bodyEl.scrollTop = scrollTop;
@@ -283,6 +294,7 @@ export function createDocView({
     }
 
     txtEl.textContent = '';
+    txtEl.classList.remove('code-txt');
     const rendered = doc.isHtml ? Boolean(doc.fileUrl) : typeof doc.html === 'string' && doc.html.trim() !== '';
     const source = showSource || !rendered;
     modeBtn.hidden = false;

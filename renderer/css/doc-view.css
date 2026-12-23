@@ -210,6 +210,14 @@
   word-break: break-word;
 }
 
+/* java·patch·sql·xml 등 코드·패치·로그형 순수 텍스트 문서는 들여쓰기가 맞도록 고정폭 글꼴로 그린다. */
+.doc-view-txt.code-txt {
+  padding: 20px 24px 64px;
+  font-family: Consolas, 'D2Coding', 'Malgun Gothic', monospace;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 /* md·html 문서의 원문 보기 전용 고정폭 코드 화면. */
 .doc-view-source {
   margin: 0;

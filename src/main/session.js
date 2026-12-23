@@ -50,6 +50,7 @@ const { pathToFileURL } = require('url');
 const aiStore = require('./ai-store');
 const aiRunner = require('./ai-runner');
 const trackedFolders = require('./tracked-folders');
+const { hasDefaultExternalApp, invalidateDefaultAppCache, openWithDialog } = require('./win-assoc');
 const windows = require('./windows');
 const saveFailure = require('./save-failure');
 const { EDITOR, NOTE, LIST, AI, FOLDERS } = require('../../shared/channels');
@@ -769,11 +770,13 @@ async function testAndRecordAiConnection({ provider, command, model } = {}) {
 /* ---------------------------------------------------------------- 추적 폴더 탭과 문서 보기 */
 
 // 추적 폴더 탭에서 고른 문서는 편집 창 왼쪽(#doc-view)에 읽기 전용으로 띄운다.
-// 지원 확장자(.txt·.md·.html)는 메모장 안에서 바로 보여 주고, 그 밖의 파일(엑셀·PDF·이미지 등)은
-// 클릭/Enter 시 시스템 기본 프로그램으로 열며 왼쪽에는 파일 요약 카드를 보여 준다.
+// 지원 확장자(.txt·.md·.html 및 .java·.patch·.sql 등 순수 텍스트 파일)는 메모장 안에서 바로 보여 주고,
+// 그 밖의 파일(엑셀·PDF·이미지 등)은 윈도우 기본 프로그램이 지정된 경우에만 목록 클릭 시 자동 실행한다.
+// 기본 프로그램이 지정되지 않은 파일은 앱 선택 팝업이 반복해서 뜨지 않도록 왼쪽 요약 카드만 먼저 보여 준다.
 let viewerFolderId = null;
 let viewerDocId = null;
 let viewerMtime = 0;
+let viewerOpenSeq = 0;
 
 function refreshTrackedFolders(folderId) {
   windows.sendToEditor(FOLDERS.DATA, trackedFolders.buildList(folderId));
@@ -907,8 +910,7 @@ function onTrackedFolderChanged(changedFolderId) {
   }
 }
 
-function viewerPayload() {
-  const doc = trackedFolders.readDoc(viewerFolderId, viewerDocId);
+function buildViewerPayloadFromDoc(doc, hasDefaultApp = true) {
   if (!doc.ok) {
     viewerMtime = doc.mtime || trackedFolders.docMtime(viewerFolderId, viewerDocId);
     return {
@@ -922,6 +924,7 @@ function viewerPayload() {
       size: doc.size || 0,
       mtime: doc.mtime || 0,
       btime: doc.btime || 0,
+      hasDefaultApp: Boolean(hasDefaultApp),
     };
   }
 
@@ -936,6 +939,8 @@ function viewerPayload() {
     kind: doc.kind,
     inApp: doc.inApp,
     isHtml: doc.isHtml,
+    isCodeTxt: Boolean(doc.isCodeTxt),
+    hasDefaultApp: doc.kind === 'external' ? Boolean(hasDefaultApp) : true,
     size: doc.size,
     mtime: doc.mtime,
     btime: doc.btime,
@@ -957,9 +962,21 @@ function viewerPayload() {
   return payload;
 }
 
-function sendViewerLoad() {
+async function sendViewerLoad() {
   if (!viewerFolderId || !viewerDocId) return null;
-  const payload = viewerPayload();
+  const seq = viewerOpenSeq;
+  const targetFolderId = viewerFolderId;
+  const targetDocId = viewerDocId;
+
+  const doc = trackedFolders.readDoc(targetFolderId, targetDocId);
+  const needsExternal = !doc.ok ? doc.reason === 'too-large' : doc.kind === 'external';
+  const hasDefaultApp = needsExternal && doc.path ? await hasDefaultExternalApp(doc.path) : true;
+
+  if (seq !== viewerOpenSeq || viewerFolderId !== targetFolderId || viewerDocId !== targetDocId) {
+    return null;
+  }
+
+  const payload = buildViewerPayloadFromDoc(doc, hasDefaultApp);
   if (payload.ok && payload.title) windows.setEditorTitle(payload.title);
   windows.setDocFrameAllowedUrl(payload.fileUrl || '');
   windows.sendToEditor(FOLDERS.LOAD, payload);
@@ -973,8 +990,8 @@ function reloadViewerIfChanged() {
 }
 
 // 목록에서 항목을 고르거나 클릭·Enter로 열었을 때.
-// previewOnly가 false(클릭·Enter)이고 메모장 내장 뷰어로 열 수 없는 확장자(또는 대용량 파일)라면
-// 윈도우 탐색기에서 열듯 시스템 기본 프로그램(엑셀·이미지 뷰어·PDF 리더 등)으로 즉시 연다.
+// previewOnly가 false(클릭·Enter)이고 메모장 내장 뷰어로 열 수 없는 확장자(또는 대용량 파일)라면,
+// 윈도우 기본 프로그램이 지정되어 있는 경우에만 즉시 실행하고 미지정 파일은 왼쪽 요약 카드만 띄운다.
 async function openTrackedDoc({ folderId, id, previewOnly = false } = {}) {
   const targetFolderId = folderId || trackedFolders.getActiveFolderId();
   const absPath = trackedFolders.resolveDoc(targetFolderId, id);
@@ -984,30 +1001,44 @@ async function openTrackedDoc({ folderId, id, previewOnly = false } = {}) {
   }
 
   flushDraft();
+  viewerOpenSeq += 1;
   viewerFolderId = targetFolderId;
   viewerDocId = id;
   viewerMtime = 0;
-  const payload = sendViewerLoad();
+  const payload = await sendViewerLoad();
+  if (!payload) {
+    return { ok: false, reason: 'superseded' };
+  }
 
-  const needsExternal = !payload || payload.kind === 'external' || payload.reason === 'too-large';
+  const needsExternal = payload.kind === 'external' || payload.reason === 'too-large';
   if (!previewOnly && needsExternal) {
+    if (!payload.hasDefaultApp) {
+      return {
+        ok: true,
+        openedExternal: false,
+        noDefaultApp: true,
+        name: payload.name || path.basename(absPath),
+        kind: 'external',
+      };
+    }
     const errMsg = await shell.openPath(absPath);
     return {
       ok: !errMsg,
       openedExternal: true,
-      name: (payload && payload.name) || path.basename(absPath),
+      name: payload.name || path.basename(absPath),
       error: errMsg || '',
     };
   }
 
   return {
-    ok: Boolean(payload && payload.ok),
+    ok: Boolean(payload.ok),
     openedExternal: false,
-    kind: payload ? payload.kind : '',
+    kind: payload.kind || '',
   };
 }
 
 function closeTrackedDoc() {
+  viewerOpenSeq += 1;
   viewerFolderId = null;
   viewerDocId = null;
   viewerMtime = 0;
@@ -1038,8 +1069,18 @@ async function openTrackedDocExternal({ folderId, id } = {}) {
   const targetFolderId = folderId || viewerFolderId || trackedFolders.getActiveFolderId();
   const absPath = trackedFolders.resolveDoc(targetFolderId, id);
   if (!absPath) return { ok: false, error: '파일을 찾을 수 없습니다.' };
+
+  // 사용자가 방금 열기 대화상자에서 기본 프로그램을 새로 지정할 수 있으므로 캐시를 비운다.
+  invalidateDefaultAppCache(absPath);
   const errMsg = await shell.openPath(absPath);
-  return { ok: !errMsg, name: path.basename(absPath), error: errMsg || '' };
+  if (!errMsg) {
+    return { ok: true, name: path.basename(absPath), error: '' };
+  }
+  const openedChooser = await openWithDialog(absPath);
+  if (openedChooser) {
+    return { ok: true, openedChooser: true, name: path.basename(absPath), error: '' };
+  }
+  return { ok: false, name: path.basename(absPath), error: errMsg };
 }
 
 function copyTrackedDocPath({ folderId, id } = {}) {

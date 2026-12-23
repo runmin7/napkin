@@ -9,13 +9,52 @@
 
 const fs = require('fs');
 const path = require('path');
+const { TextDecoder } = require('util');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { parseFrontmatter } = require('./markdown');
 
-// 이 메모장 안에서 바로 서식·원문으로 열어 볼 수 있는 확장자 (기존 지원 확장자 그대로 유지).
-const IN_APP_EXTS = new Set(['.md', '.markdown', '.txt', '.html', '.htm']);
 const HTML_EXTS = new Set(['.html', '.htm']);
 const MD_EXTS = new Set(['.md', '.markdown']);
+// 첫 줄을 제목으로 삼는 일반 줄글 텍스트 확장자.
+const PROSE_TXT_EXTS = new Set(['.txt', '.text']);
+// 순수 텍스트로 이루어져 메모장 내장 txt 뷰어로 바로 열어 볼 수 있는 소스·패치·쿼리·설정·로그 확장자.
+// (.csv·.tsv 등 엑셀로 여는 표 데이터와 .class·.pyc 등 바이너리는 제외한다.)
+const CODE_TEXT_EXTS = new Set([
+  // 패치 · 로그
+  '.patch', '.diff', '.log', '.out', '.err',
+  // 백엔드 · JVM
+  '.java', '.kt', '.kts', '.groovy', '.gradle', '.scala',
+  // 웹 · 스크립트 · 스타일 · 서버 템플릿
+  '.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx',
+  '.css', '.scss', '.sass', '.less', '.vue', '.svelte',
+  '.jsp', '.jspf', '.tag', '.ftl', '.vm', '.ejs', '.hbs', '.mustache',
+  // 범용 프로그래밍 언어
+  '.py', '.pyw', '.rb', '.go', '.rs', '.c', '.h', '.cpp', '.hpp', '.cc', '.cs', '.php', '.lua', '.r',
+  // 데이터베이스 · SQL
+  '.sql', '.ddl', '.dml', '.pls', '.plsql', '.prc', '.fnc', '.trg', '.vw',
+  // 구조화 텍스트 · 설정 · 마크업
+  '.xml', '.xsd', '.xsl', '.xslt', '.dtd', '.wsdl', '.pom',
+  '.json', '.jsonl', '.jsonc', '.ndjson',
+  '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.properties', '.env',
+  '.editorconfig', '.npmrc', '.gitignore', '.gitattributes',
+  // 셸 · 배치 · 빌드 스크립트
+  '.sh', '.bash', '.zsh', '.bat', '.cmd', '.ps1',
+  '.dockerfile', '.makefile', '.mk', '.cmake',
+]);
+// 확장자가 없지만 관례상 순수 텍스트인 대표 파일명.
+const PLAIN_TEXT_NAMES = new Set([
+  'dockerfile', 'makefile', 'jenkinsfile', 'procfile', 'gemfile', 'rakefile', 'license', 'notice', 'readme',
+]);
+// 이 메모장 안에서 바로 서식·원문·텍스트로 열어 볼 수 있는 모든 확장자 집합.
+const IN_APP_EXTS = new Set([...HTML_EXTS, ...MD_EXTS, ...PROSE_TXT_EXTS, ...CODE_TEXT_EXTS]);
+
+const utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true });
+let eucKrDecoder = null;
+try {
+  eucKrDecoder = new TextDecoder('euc-kr');
+} catch {
+  eucKrDecoder = null;
+}
 // 마크다운 문서 내부 상대 경로 이미지 렌더링 허용 확장자.
 const MD_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif']);
 
@@ -58,7 +97,10 @@ function defaultFolderName(rawPath) {
 }
 
 function isInAppFile(name) {
-  return IN_APP_EXTS.has(path.extname(name).toLowerCase());
+  if (!name) return false;
+  const ext = path.extname(name).toLowerCase();
+  if (ext) return IN_APP_EXTS.has(ext);
+  return PLAIN_TEXT_NAMES.has(path.basename(name).toLowerCase());
 }
 
 function isIgnoredDirName(name) {
@@ -239,6 +281,46 @@ function stripBom(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+// 바이트 한도(MAX_INDEX_BYTES)로 잘라 읽었을 때 맨 끝 멀티바이트 UTF-8 문자가 반쪽만 잘린 경우를 걷어낸다.
+function trimIncompleteUtf8Tail(sub) {
+  const len = sub.length;
+  if (len === 0) return sub;
+  let i = len - 1;
+  let cont = 0;
+  while (i >= 0 && cont < 3 && (sub[i] & 0xc0) === 0x80) {
+    i -= 1;
+    cont += 1;
+  }
+  if (i < 0) return sub;
+  const lead = sub[i];
+  let expected = 1;
+  if ((lead & 0x80) === 0) expected = 1;
+  else if ((lead & 0xe0) === 0xc0) expected = 2;
+  else if ((lead & 0xf0) === 0xe0) expected = 3;
+  else if ((lead & 0xf8) === 0xf0) expected = 4;
+  else return sub;
+
+  const actual = len - i;
+  return actual < expected ? sub.subarray(0, i) : sub;
+}
+
+function decodeTextBuffer(buf, length, truncated = false) {
+  const rawSlice = buf.subarray(0, length);
+  const utf8Slice = truncated ? trimIncompleteUtf8Tail(rawSlice) : rawSlice;
+  try {
+    return stripBom(utf8FatalDecoder.decode(utf8Slice));
+  } catch {
+    if (eucKrDecoder) {
+      try {
+        return stripBom(eucKrDecoder.decode(rawSlice));
+      } catch {
+        /* 아래 utf8 기본 디코딩으로 폴백 */
+      }
+    }
+    return stripBom(rawSlice.toString('utf8'));
+  }
+}
+
 function readHead(absPath, size) {
   const length = Math.min(size, MAX_INDEX_BYTES);
   if (length <= 0) return null;
@@ -246,12 +328,12 @@ function readHead(absPath, size) {
   try {
     const buf = Buffer.alloc(length);
     const read = fs.readSync(fd, buf, 0, length, 0);
-    // 확장자만 .txt인 바이너리 파일이 깨진 글자로 읽히지 않도록 앞부분 NUL 바이트를 확인한다.
+    // 확장자만 텍스트인 바이너리 파일이 깨진 글자로 읽히지 않도록 앞부분 NUL 바이트를 확인한다.
     const checkLen = Math.min(read, 4096);
     for (let i = 0; i < checkLen; i += 1) {
       if (buf[i] === 0) return null;
     }
-    return stripBom(buf.toString('utf8', 0, read));
+    return decodeTextBuffer(buf, read, size > read);
   } finally {
     fs.closeSync(fd);
   }
@@ -271,7 +353,8 @@ function fileStem(name) {
   return ext ? name.slice(0, name.length - ext.length) : name;
 }
 
-// 인앱 문서(.html·.md·.txt)는 문서 안의 제목/첫 줄을 뽑고, 외부 파일(엑셀·PDF·이미지 등)은 파일명을 그대로 쓴다.
+// 인앱 문서 중 .html·.md·.txt는 문서 안의 제목/첫 줄을 뽑고,
+// 소스·패치·쿼리·설정 등 코드형 텍스트 파일과 외부 파일은 파일명을 그대로 제목으로 쓴다.
 function titleFrom(entry, head) {
   const fallback = fileStem(entry.name) || entry.name;
   if (head === null || !entry.inApp) {
@@ -299,9 +382,12 @@ function titleFrom(entry, head) {
     const title = line ? line[0].trim().replace(/^#{1,6}\s+/, '').trim() : '';
     return (title || fallback).slice(0, 120);
   }
-  const line = /[^\r\n]*\S[^\r\n]*/.exec(head);
-  const rawLine = line ? line[0].trim() : '';
-  return (rawLine || fallback).slice(0, 120);
+  if (PROSE_TXT_EXTS.has(ext)) {
+    const line = /[^\r\n]*\S[^\r\n]*/.exec(head);
+    const rawLine = line ? line[0].trim() : '';
+    return (rawLine || fallback).slice(0, 120);
+  }
+  return fallback.slice(0, 120);
 }
 
 function indexOf(st, entry) {
@@ -641,7 +727,7 @@ function readDoc(folderId, relId) {
         };
       }
     }
-    content = stripBom(buf.toString('utf8'));
+    content = decodeTextBuffer(buf, buf.length, false);
   } catch (err) {
     if (err && err.code === 'ENOENT') return { ok: false, reason: 'missing' };
     console.warn(`문서를 읽지 못했습니다 (${relId}):`, err && err.message);
@@ -650,6 +736,7 @@ function readDoc(folderId, relId) {
 
   const lowerExt = rawExt.toLowerCase();
   const kind = HTML_EXTS.has(lowerExt) ? 'html' : MD_EXTS.has(lowerExt) ? 'md' : 'txt';
+  const isCodeTxt = kind === 'txt' && !PROSE_TXT_EXTS.has(lowerExt);
   return {
     ok: true,
     folderId,
@@ -661,6 +748,7 @@ function readDoc(folderId, relId) {
     kind,
     inApp: true,
     isHtml: kind === 'html',
+    isCodeTxt,
     title: titleFrom({ name, inApp: true }, content.slice(0, MAX_INDEX_BYTES)),
     content,
     size: stat.size,
