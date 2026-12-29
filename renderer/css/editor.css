@@ -26,7 +26,7 @@
   flex-direction: column;
   min-height: 0;
   border-left: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--panel);
 }
 
 /* 메모 / 추적 폴더 탭들. 폴더 탭이 많아지면 가로 스크롤로 오가며 [+] 버튼은 오른쪽에 붙는다. */
@@ -117,15 +117,39 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
+  position: relative;
+  padding: 10px;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .side-head input[type='search'] {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
-  padding: 5px 8px;
+  height: 34px;
+  padding: 0 8px 0 32px;
+  border-color: var(--control);
+  border-radius: 6px;
+  background: var(--field);
+  font-size: 13px;
+}
+
+.side-head input[type='search']::placeholder {
+  color: var(--ink-faint);
+}
+
+.side-head input[type='search']:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 검색칸 안 왼쪽의 돋보기. 눌러도 아래 입력칸이 받는다. */
+.side-head .search-icon {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-soft);
+  pointer-events: none;
 }
 
 .side-body {
@@ -139,7 +163,7 @@
   margin: 0;
   padding: 6px 10px;
   border-top: 1px solid var(--line-soft);
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--ink-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -164,6 +188,7 @@
 
 .side-list .group-label {
   padding: 8px 10px 3px;
+  font-size: 11.5px;
 }
 
 /* 지금 편집 중인 메모 */
@@ -269,9 +294,9 @@
   gap: 6px;
   padding: 0 12px;
   height: 30px;
-  border-top: 1px solid var(--line-soft);
-  background: var(--paper);
-  font-size: 11px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
   color: var(--ink-faint);
   user-select: none;
 }
@@ -389,7 +414,7 @@
 }
 
 .badge {
-  font-size: 10.5px;
+  font-size: 12px;
   padding: 1px 6px;
   border: 1px solid var(--line);
   border-radius: 3px;

@@ -49,6 +49,52 @@
   }
 }
 
+/* 오른쪽 목록과 아래 상태바의 색. 본문 편집기·문서 보기와 다른 창은 위의 색을 그대로 쓴다.
+   이 두 곳은 본문보다 한 단계 가라앉은 면이라 글자와 테두리를 더 진하게 잡는다.
+   글자색은 body에서 이미 계산된 값을 물려받으므로 color를 다시 적어야 새 --ink가 먹는다. */
+.side-list,
+.statusbar {
+  /* 스크롤바·선택 상자처럼 브라우저가 그리는 부분도 밝기를 따라오게 한다. */
+  color-scheme: light dark;
+  --paper: #fffefb;
+  --panel: #f3f0e8;
+  --field: #ffffff;
+  --ink: #1a1e23;
+  --ink-soft: #4a525d;
+  --ink-faint: #646b75;
+  --line: #d6d1c4;
+  --line-soft: #e2ddd1;
+  /* 입력칸 테두리. 면을 나누는 --line보다 진해야 눌러서 쓰는 칸으로 보인다. */
+  --control: #8b8779;
+  --accent: #0b6b63;
+  --accent-soft: #d3e9e5;
+  /* 켜진 즐겨찾기 별. 강조색과 겹치지 않게 따로 둔다. */
+  --star: #b26a00;
+  --hover: #e8e3d7;
+  --select: #cfe5e1;
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  .side-list,
+  .statusbar {
+    --paper: #1b1f24;
+    --panel: #242a31;
+    --field: #15181c;
+    --ink: #eef1f5;
+    --ink-soft: #bcc5d0;
+    --ink-faint: #9aa5b2;
+    --line: #3a434d;
+    --line-soft: #323a43;
+    --control: #7b8794;
+    --accent: #56cfc1;
+    --accent-soft: #1c423d;
+    --star: #f0b44c;
+    --hover: #2f3740;
+    --select: #21504a;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -71,4 +117,11 @@ body {
   font-family: 'Malgun Gothic', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
   overflow: hidden;
+}
+
+/* 키보드로 옮겨 다닐 때 지금 어디에 있는지 보여 준다.
+   :where로 명시도를 낮춰, 자기 포커스 모양이 있는 입력칸과 목록 줄이 이 규칙을 이기게 둔다. */
+:where(.side-list, .statusbar) :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
